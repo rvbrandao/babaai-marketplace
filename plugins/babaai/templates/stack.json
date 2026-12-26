@@ -1,0 +1,17 @@
+{
+  "stack": "java-spring",
+  "commands": {
+    "compile_tests": "mvn -B -q test-compile",
+    "unit": "mvn -B test",
+    "acceptance": "mvn -B test-compile failsafe:integration-test failsafe:verify -Dit.test={tests}",
+    "all": "mvn -B verify",
+    "security": ""
+  },
+  "reports": ["target/failsafe-reports/TEST-*.xml"],
+  "acceptance_globs": ["src/test/java/**/acceptance/**", "src/test/resources/acceptance/**"],
+  "acceptance_test_globs": ["src/test/java/**/acceptance/**/*IT.java"],
+  "builder_globs": ["src/**", "pom.xml"],
+  "manifest_globs": ["**/pom.xml"],
+  "protected_globs": [".claude/**", ".github/**", "Jenkinsfile", "azure-pipelines.yml", "CODEOWNERS", "sonar-project.properties"],
+  "sensitive_globs": ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.jks", "**/*.p12", "**/application-prod*"]
+}
