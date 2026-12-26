@@ -1,0 +1,12 @@
+{
+  "name": "babaai-marketplace",
+  "description": "Plugins da Squad BabaAI",
+  "owner": { "name": "Squad BabaAI" },
+  "plugins": [
+    {
+      "name": "babaai",
+      "source": "./plugins/babaai",
+      "description": "AISDLC da Squad BabaAI: da demanda de Produto à entrega"
+    }
+  ]
+}
