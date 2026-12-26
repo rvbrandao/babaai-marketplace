@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squad BabaAI: guia de uso</title>
+<style>
+:root{--bg:#0f172a;--surface:#1e293b;--deep:#0b1120;--border:#3b4a61;--text:#f1f5f9;--soft:#cbd5e1;--muted:#9fb0c6;
+--blue:#38bdf8;--yellow:#fbbf24;--green:#4ade80;--purple:#c9a2fd;--red:#fb8b8b;--mono:"JetBrains Mono",Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:4rem}
+body{font:16px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;background:var(--bg);color:var(--text)}
+a{color:var(--blue)}
+:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+.wrap{max-width:960px;margin:0 auto;padding:0 1.25rem}
+header{padding:3rem 0 2rem}
+h1{font-size:clamp(1.8rem,5vw,2.6rem);line-height:1.2;margin-bottom:.75rem;text-wrap:balance}
+header p{font-size:1.15rem;color:var(--soft);max-width:44rem}
+nav{position:sticky;top:0;z-index:2;background:var(--bg);border-block:1px solid var(--border)}
+nav .wrap{display:flex;gap:1.5rem;overflow-x:auto;white-space:nowrap}
+nav a{padding:.75rem 0;color:var(--soft);text-decoration:none;font-size:.95rem}
+nav a:hover{color:var(--blue);text-decoration:underline}
+section{padding:2.5rem 0;border-bottom:1px solid var(--border)}
+h2{font-size:1.5rem;line-height:1.3;margin-bottom:.75rem;color:var(--blue)}
+h3{font-size:1.1rem;margin:1.5rem 0 .5rem}
+p{margin-bottom:1rem;color:var(--soft);max-width:46rem}
+strong{color:var(--text)}
+code{font:0.9em var(--mono);background:var(--deep);color:#a5e0fd;padding:.1em .35em;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--deep);border:1px solid var(--border);border-radius:8px;padding:1rem;overflow-x:auto;font:.87rem/1.6 var(--mono);color:#e2e8f0;margin-bottom:1rem}
+pre code{background:none;padding:0;color:inherit;font-size:1em;overflow-wrap:normal}
+ul.list,ol.list{padding-left:1.3rem;margin-bottom:1rem;color:var(--soft);max-width:46rem}
+.list li{margin-bottom:.4rem}
+.cmd{display:flex;align-items:center;gap:.75rem;background:var(--deep);border:1px solid var(--border);border-radius:8px;padding:.6rem .6rem .6rem 1rem;margin-bottom:1rem;max-width:34rem}
+.cmd code{flex:1;background:none;padding:0;font-size:1rem}
+button{font:600 .95rem/1.2 inherit;font-family:inherit;cursor:pointer;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:.65rem .9rem}
+button:hover{border-color:var(--blue)}
+.flow{list-style:none;margin:1.25rem 0}
+.flow li{display:grid;grid-template-columns:6.5rem 1fr;gap:1rem;padding:.9rem 0;border-top:1px solid var(--border)}
+.flow li.you{background:rgba(251,191,36,.08);margin:0 -1rem;padding:.9rem 1rem;border-radius:8px;border-top-color:transparent}
+.flow li.you + li{border-top-color:transparent}
+.flow p{margin:0}
+.who{font-weight:700;font-size:.95rem;color:var(--blue)}
+.you .who{color:var(--yellow)}.prod .who{color:var(--purple)}.pipe .who{color:var(--green)}
+.skill{white-space:pre-wrap;max-height:32rem;overflow-y:auto}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1.25rem}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1.25rem}
+.card h3{margin-top:0}
+.note{background:rgba(56,189,248,.09);border:1px solid rgba(56,189,248,.35);border-radius:8px;padding:.9rem 1.1rem;margin:1rem 0;color:var(--soft);max-width:46rem}
+.tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem}
+.tabs [aria-selected=true]{background:#0369a1;border-color:#0369a1;color:#fff}
+table{width:100%;border-collapse:collapse;margin-bottom:1rem}
+th,td{text-align:left;vertical-align:top;padding:.75rem .75rem .75rem 0;border-bottom:1px solid var(--border);color:var(--soft)}
+th{color:var(--text)}
+details{border-bottom:1px solid var(--border);padding:.8rem 0;max-width:46rem}
+summary{cursor:pointer;font-weight:600}
+details[open] summary{margin-bottom:.6rem}
+.term .y{color:var(--yellow)}.term .g{color:var(--green)}.term .r{color:var(--red)}.term .b{color:var(--blue)}.term .m{color:var(--muted)}
+footer{padding:2rem 0 3rem;color:var(--muted);font-size:.95rem}
+@media(max-width:640px){
+ .flow li{grid-template-columns:1fr;gap:.15rem}
+ .term{white-space:pre-wrap;overflow-wrap:anywhere}
+ table.stack thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ table.stack tr{display:block;padding:.8rem 0;border-bottom:1px solid var(--border)}
+ table.stack td{display:block;border:0;padding:.1rem 0}
+ table.stack td:first-child{color:var(--text);font-weight:600}
+}
+@media print{
+ :root{--bg:#fff;--surface:#fff;--deep:#f4f6f8;--text:#111;--soft:#222;--muted:#444;--blue:#075985;--yellow:#7a4b00;--green:#14612f;--purple:#5b21b6;--red:#991b1b;--border:#bbb}
+ nav,button{display:none}code,pre{color:#111}pre{white-space:pre-wrap}[role=tabpanel][hidden]{display:block}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header><div class="wrap">
+  <h1>🐺 Squad BabaAI: guia de uso</h1>
+  <p>A BabaAI transforma uma demanda de Produto em código testado, pronto para PR. Você decide em dois momentos: aprova a spec e aprova a entrega.</p>
+</div></header>
+
+<nav aria-label="Seções do guia"><div class="wrap">
+  <a href="#comece">Comece aqui</a><a href="#fluxo">Fluxo</a><a href="#aprovar">Como aprovar</a><a href="#exemplo">Exemplo</a><a href="#tamanho">Tamanho</a><a href="#demanda">Demanda</a><a href="#skill">Skill de Produto</a><a href="#parou">Se parar</a><a href="#duvidas">Dúvidas</a><a href="#instalar">Instalação</a>
+</div></nav>
+
+<main class="wrap">
+
+<section id="comece">
+  <h2>Comece aqui</h2>
+  <p>Abra o Claude Code na raiz do repositório e digite o comando com o ID da demanda:</p>
+  <div class="cmd"><code>/babaai:pipeline-pilot feature-0042</code><button type="button" data-copy="/babaai:pipeline-pilot feature-0042">Copiar</button></div>
+  <ol class="list">
+    <li>Se a demanda ainda não estiver no repositório, a BabaAI pede o conteúdo, o link e a versão da página do Confluence. Cole e siga.</li>
+    <li>Leia a spec e responda <code>Aprovado</code> ou <code>Ajustar: ...</code></li>
+    <li>Revise o código e responda de novo.</li>
+    <li>Faça o push, abra o PR e rode a pipeline corporativa.</li>
+  </ol>
+  <div class="note"><strong>Primeira vez?</strong> Escolha uma demanda de complexidade <code>low</code>, sem dado pessoal e sem dependência nova. Se o repositório ainda não tem a BabaAI, veja <a href="#instalar">Instalação</a>.</div>
+</section>
+
+<section id="fluxo">
+  <h2>O fluxo, e onde você entra</h2>
+  <p>As linhas em amarelo são suas. Entre uma e outra, a BabaAI trabalha sozinha e salva o progresso no Git.</p>
+  <ol class="flow">
+    <li class="prod"><span class="who">Produto</span><p><strong>Escreve a demanda</strong> no Confluence com a skill <code>babaai-prd-to-feature</code>: regras (R1), cenários (C1), quem acessa e se há dado pessoal.</p></li>
+    <li><span class="who">BabaAI</span><p><strong>Monta a spec:</strong> contrato, cenários técnicos e de segurança. Se houver pendência bloqueante, para e mostra as perguntas.</p></li>
+    <li class="you"><span class="who">Você</span><p><strong>Hard Break 1: aprova a spec.</strong> Nenhum código foi escrito ainda, então mudar aqui é barato.</p></li>
+    <li><span class="who">BabaAI</span><p><strong>Escreve os testes de aceite</strong> e confirma que eles falham (Red). Depois <strong>implementa</strong> até passarem (Green), com testes unitários.</p></li>
+    <li><span class="who">BabaAI</span><p><strong>Revisa a segurança</strong> quando a demanda envolve, por exemplo, dado pessoal, controle de acesso, endpoint ou dependência nova.</p></li>
+    <li class="you"><span class="who">Você</span><p><strong>Hard Break 2: aprova a entrega.</strong> Revise o código como revisaria o de um colega.</p></li>
+    <li class="you"><span class="who">Você</span><p><strong>Faz o push, abre o PR e roda a pipeline</strong> com a branch e o commit que a BabaAI informar.</p></li>
+    <li class="pipe"><span class="who">Pipeline</span><p><strong>Verifica por fora:</strong> Checkmarx (código e CVEs), Sonar e os demais critérios. O merge é sempre humano.</p></li>
+  </ol>
+</section>
+
+<section id="aprovar">
+  <h2>O que olhar antes de aprovar</h2>
+  <p>A qualidade do resultado depende destas duas leituras. Aprovar sem ler anula a principal proteção do fluxo.</p>
+  <div class="two">
+    <div class="card">
+      <h3>Hard Break 1: a spec</h3>
+      <ul class="list">
+        <li>As regras e os cenários de Produto (R e C) estão todos lá?</li>
+        <li>O contrato faz sentido para quem vai consumir?</li>
+        <li>Está claro quem pode acessar e o que acontece com quem não pode?</li>
+        <li>Há dependência nova? Ela é mesmo necessária?</li>
+        <li>Sobrou alguma dúvida na seção 5?</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Hard Break 2: a entrega</h3>
+      <ul class="list">
+        <li>O código está simples e no padrão do projeto?</li>
+        <li>Cada teste prova o que o cenário promete?</li>
+        <li>Há algo fora do escopo aprovado?</li>
+        <li>Os controles de segurança da spec estão no código?</li>
+        <li>Existe achado de segurança em aberto?</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Como pedir ajuste</h3>
+  <p>Diga o que está errado e o que você espera. O fluxo volta só até onde precisa.</p>
+  <table class="stack">
+    <thead><tr><th>Você escreve</th><th>O que acontece</th></tr></thead>
+    <tbody>
+      <tr><td><code>Ajustar: extrair a ordenação para um método próprio</code></td><td>O comportamento não muda. Só o código é refeito.</td></tr>
+      <tr><td><code>Ajustar: ID inválido deve retornar 422, não 400</code></td><td>O contrato muda. Volta para a spec, com nova aprovação e novos testes.</td></tr>
+      <tr><td><code>Ajustar: mostrar só os últimos 12 meses</code></td><td>É regra de negócio. Produto atualiza o Confluence primeiro, e o fluxo volta para a spec.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="exemplo">
+  <h2>Exemplo completo</h2>
+  <p>Simulação resumida da demanda <code>feature-0042</code>, com dados fictícios.</p>
+<pre class="term"><code><span class="b">&gt;</span> /babaai:pipeline-pilot feature-0042
+
+<span class="m">Branch feat/feature-0042 criada. Montando a spec...</span>
+  Preservados de Produto: R1, R2, C1, C2
+  Adicionados: CT1 (ID inválido), CS1 (consumidor sem permissão)
+
+<span class="y">HARD BREAK 1</span>
+Spec em .claude/features/feature-0042/spec.md
+Dependências novas: nenhuma. Revisão de segurança: obrigatória (endpoint novo).
+Responda Aprovado ou Ajustar: {instrução}
+
+<span class="b">&gt;</span> Aprovado
+
+<span class="m">Escrevendo os testes de aceite...</span>
+<span class="r">RED CONFIRMADO</span>  C1, C2, CS1, CT1 falham: o endpoint ainda não existe
+
+<span class="m">Implementando...</span>
+<span class="r">REPROVADO (tentativa 1/3)</span>  C1: ordenação invertida
+<span class="m">Corrigindo...</span>
+<span class="g">GREEN CONFIRMADO</span>
+  Cenários aprovados: C1, C2, CS1, CT1
+  Testes de aceite intactos desde o Red
+<span class="m">Revisão de segurança:</span> aprovado, nenhum achado
+
+<span class="y">HARD BREAK 2</span>
+Revise com git diff main...HEAD
+Responda Aprovado ou Ajustar: {instrução}
+
+<span class="b">&gt;</span> Aprovado
+
+<span class="g">Concluído.</span> Faça o push, abra o PR e rode a pipeline com:
+  branch feat/feature-0042, commit a1b2c3d</code></pre>
+
+  <h3>O que significam os códigos</h3>
+  <table class="stack">
+    <thead><tr><th>Código</th><th>Significado</th></tr></thead>
+    <tbody>
+      <tr><td><code>R1</code></td><td>Regra de negócio, escrita por Produto</td></tr>
+      <tr><td><code>C1</code></td><td>Cenário de aceite, escrito por Produto</td></tr>
+      <tr><td><code>CT1</code></td><td>Cenário técnico, criado na spec</td></tr>
+      <tr><td><code>CS1</code></td><td>Cenário de segurança, criado na spec</td></tr>
+    </tbody>
+  </table>
+  <p>O código do cenário abre o nome do teste, como em <code>C1_retornaVersoesOrdenadas()</code>. Assim, um teste que falha aponta direto para o cenário e a regra que o originou.</p>
+</section>
+
+<section id="tamanho">
+  <h2>Qual é o tamanho certo?</h2>
+  <p>Uma demanda vira uma branch, uma spec e um PR. Se for grande demais, ninguém consegue revisar direito, e é na revisão que você garante a qualidade.</p>
+  <table class="stack">
+    <thead><tr><th>O que você tem</th><th>O que fazer</th></tr></thead>
+    <tbody>
+      <tr><td>Roadmap ou plano por fases</td><td>Agrupe pelo que o usuário passa a conseguir, não pelas fases do plano. Liste os épicos e escolha um para começar. A skill de Produto ajuda nas duas etapas.</td></tr>
+      <tr><td>Módulo ou épico</td><td>Divida em features. A skill de Produto propõe a lista, e Produto decide.</td></tr>
+      <tr><td>Feature ou história</td><td><strong>É a unidade certa.</strong> Uma por vez na BabaAI.</td></tr>
+      <tr><td>Task de uma feature</td><td>Não crie demanda. A spec já lista os passos, e os agentes executam.</td></tr>
+      <tr><td>Habilitador, como fundação ou infraestrutura</td><td>Não é feature. A Engenharia planeja à parte, e o que for verificável vira regra e cenário nas features que dependem dele.</td></tr>
+      <tr><td>Task técnica avulsa, como atualizar uma biblioteca</td><td>Só com um cenário que comprove o resultado. Sem isso, faça pelo processo normal do time.</td></tr>
+    </tbody>
+  </table>
+  <h3>Sinais de que está grande</h3>
+  <ul class="list">
+    <li>Tem mais de um objetivo ou fluxo principal</li>
+    <li>Partes dela poderiam ir para produção separadas</li>
+    <li>Passa de 5 regras ou 8 cenários (é um alerta, não um limite rígido)</li>
+    <li>A spec leva mais de uns 15 minutos para revisar</li>
+  </ul>
+  <h3>Como dividir</h3>
+  <p>Divida pelo que o usuário passa a conseguir fazer, não por camada técnica.</p>
+  <div class="two">
+    <div class="card"><h3>Assim funciona</h3><p>Módulo "Histórico de pedidos":</p><ol class="list"><li>Consultar o histórico</li><li>Paginar o resultado</li><li>Filtrar por data</li><li>Exportar</li></ol></div>
+    <div class="card"><h3>Assim não</h3><p>Nenhuma parte entrega valor sozinha:</p><ol class="list"><li>Criar a tabela</li><li>Criar o endpoint</li><li>Fazer a tela</li></ol></div>
+  </div>
+  <p style="margin-top:1.25rem">O épico tem a própria página no Confluence, com o contexto comum. Cada feature tem a sua, com link para o épico. Os agentes leem só a página da feature, então ela precisa trazer as regras de que depende.</p>
+</section>
+
+<section id="demanda">
+  <h2>Como é uma boa demanda</h2>
+  <p>Esta parte é principalmente para Produto. A skill <code>babaai-prd-to-feature</code> gera este formato a partir de um rascunho ou de uma página que já existe. Descreva o comportamento esperado; tabela, endpoint e código HTTP ficam com a Engenharia.</p>
+  <div class="note"><strong>Os títulos são fixos.</strong> A BabaAI depende deles para ler a página, então não renomeie nem remova seções. Todo cenário precisa do ID, como em <code>Cenário: C1 - ...</code>: sem ele, a BabaAI não segue. Ao revisar, não renumere R e C.</div>
+
+  <div class="tabs" role="tablist" aria-label="Exemplos de demanda">
+    <button role="tab" id="t1" aria-controls="p1" aria-selected="true">Feature</button>
+    <button role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">Melhoria</button>
+    <button role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">Bug</button>
+  </div>
+  <div role="tabpanel" id="p1" aria-labelledby="t1" tabindex="0"><pre><code># feature-0042: Consulta de histórico de versões de pedido
+
+| Campo | Valor |
+| :--- | :--- |
+| ID | feature-0042 |
+| Tipo | feature |
+| Complexidade sugerida | medium |
+| Responsável (Produto) | Ana Silva |
+| Dado pessoal ou sensível | Não |
+| Quem pode acessar | Sistemas internos autorizados |
+| Exposição | interna |
+| Status | Pronto para BabaAI |
+
+## 1. Objetivo
+Permitir que sistemas internos consultem todas as versões de um pedido,
+para auditoria sem intervenção manual.
+
+## 2. Escopo
+**Inclui:**
+- Consulta de todas as versões gravadas de um pedido
+
+**Não inclui:**
+- Exclusão ou edição de versões antigas
+
+## 3. Regras de Negócio
+- **R1:** As versões são listadas da mais recente para a mais antiga.
+- **R2:** Se o pedido não existir, informar que não foi encontrado.
+
+## 4. Critérios de Aceite
+
+```gherkin
+# language: pt
+# origem: produto
+Funcionalidade: Consulta de histórico de versões de pedido
+
+  # cobre: R1
+  Cenário: C1 - Pedido com várias versões
+    Dado um pedido fictício com 3 versões
+    Quando um sistema autorizado consulta o histórico
+    Então recebe as 3 versões, da mais recente para a mais antiga
+
+  # cobre: R2
+  Cenário: C2 - Pedido inexistente
+    Dado que não existe pedido para o identificador informado
+    Quando um sistema autorizado consulta o histórico
+    Então é informado de que o pedido não foi encontrado
+```
+
+## 5. Pendências
+Nenhuma
+
+## 6. Material de apoio
+Nenhuma</code></pre></div>
+  <div role="tabpanel" id="p2" aria-labelledby="t2" tabindex="0" hidden><pre><code># feature-0043: Paginação no histórico de versões
+
+| Campo | Valor |
+| :--- | :--- |
+| ID | feature-0043 |
+| Tipo | improvement |
+| Complexidade sugerida | medium |
+| Responsável (Produto) | Ana Silva |
+| Dado pessoal ou sensível | Não |
+| Quem pode acessar | Sistemas internos autorizados |
+| Exposição | interna |
+| Status | Pronto para BabaAI |
+
+## 1. Objetivo
+Paginar o histórico para evitar respostas muito grandes em pedidos com
+muitas versões.
+
+## 2. Escopo
+**Inclui:**
+- Escolha da página e da quantidade de itens por página
+
+**Não inclui:**
+- Filtros por data ou usuário
+
+## 3. Regras de Negócio
+- **R1:** A resposta informa os itens, o total, a página e o limite usado.
+- **R2:** O limite padrão é 20 e o máximo é 100. Acima disso, a consulta
+  é rejeitada.
+
+## 4. Critérios de Aceite
+
+```gherkin
+# language: pt
+# origem: produto
+Funcionalidade: Paginação no histórico de versões
+
+  # cobre: R1
+  Cenário: C1 - Consulta paginada
+    Dado um pedido fictício com 45 versões
+    Quando o sistema solicita a página 1 com limite 20
+    Então recebe 20 itens e o total igual a 45
+
+  # cobre: R2
+  Cenário: C2 - Limite acima do permitido
+    Dado um pedido fictício com 45 versões
+    Quando o sistema solicita limite igual a 150
+    Então a consulta é rejeitada por limite inválido
+```
+
+## 5. Pendências
+- **[Desejável]** Haverá filtro por data no futuro? (responsável: Ana Silva)
+
+## 6. Material de apoio
+- Evolução da feature-0042</code></pre></div>
+  <div role="tabpanel" id="p3" aria-labelledby="t3" tabindex="0" hidden><pre><code># bug-0108: Falha ao processar XML sem campo opcional
+
+| Campo | Valor |
+| :--- | :--- |
+| ID | bug-0108 |
+| Tipo | bug |
+| Complexidade sugerida | low |
+| Responsável (Produto) | Carlos Mendes |
+| Dado pessoal ou sensível | Não |
+| Quem pode acessar | Parceiros já cadastrados |
+| Exposição | parceiros |
+| Status | Pronto para BabaAI |
+
+## 1. Objetivo
+Corrigir o erro ao receber um XML válido sem o campo opcional de
+observações, para não interromper a entrada de pedidos.
+
+### Detalhes do bug
+- **Comportamento atual:** Sem o campo, o sistema retorna erro interno.
+- **Comportamento esperado:** O pedido é registrado, com observações vazias.
+- **Como reproduzir:** Em homologação, enviar um XML fictício válido sem
+  o campo de observações.
+
+## 2. Escopo
+**Inclui:**
+- Tratamento da ausência do campo de observações
+
+**Não inclui:**
+- Mudança na obrigatoriedade de outros campos
+
+## 3. Regras de Negócio
+- **R1:** A ausência do campo de observações não impede o registro do pedido.
+
+## 4. Critérios de Aceite
+
+```gherkin
+# language: pt
+# origem: produto
+Funcionalidade: Entrada de XML sem campo opcional
+
+  # cobre: R1
+  Cenário: C1 - XML válido sem observações
+    Dado um XML fictício válido sem o campo de observações
+    Quando o arquivo é enviado para processamento
+    Então o pedido é registrado com observações vazias
+```
+
+## 5. Pendências
+Nenhuma
+
+## 6. Material de apoio
+- XML fictício anexado ao ticket</code></pre></div>
+</section>
+
+<section id="skill">
+  <h2>A skill de Produto</h2>
+  <p>A <code>babaai-prd-to-feature</code> ajuda o PM ou PO a escrever a demanda no formato acima. Qualquer material serve, do pequeno ao grande: uma frase, um ticket, uma ata, uma página do Confluence, um épico ou um roadmap. Pedido pequeno vira uma demanda curta. Material grande é dividido antes, junto com você.</p>
+  <h3>Como usar</h3>
+  <ul class="list">
+    <li><strong>Produto, no Claude:</strong> com a skill adicionada, peça, por exemplo, "padronize esta demanda" e cole o texto.</li>
+    <li><strong>Produto, em outra IA liberada pela empresa:</strong> copie o conteúdo abaixo para as instruções da ferramenta, ou cole no início da conversa.</li>
+    <li><strong>Dev, no Claude Code:</strong> digite <code>/babaai:babaai-prd-to-feature</code> e cole o texto. Ela já vem com o plugin.</li>
+  </ul>
+  <div class="note"><strong>Onde fica a versão oficial?</strong> No repositório <code>babaai-marketplace</code>, em <code>plugins/babaai/skills/babaai-prd-to-feature/SKILL.md</code>. Mudanças passam por PR, porque o <code>spec-architect</code> depende deste formato. Depois do merge, atualize também a cópia que Produto usa no Claude.</div>
+  <details><summary>Ver o conteúdo da skill</summary>
+  <button type="button" data-copy-from="skill-md" style="margin-bottom:.75rem">Copiar</button>
+  <!-- skill:inicio --><pre class="skill"><code id="skill-md">---
+name: "babaai-prd-to-feature"
+description: "Padroniza demandas de Produto para o Confluence no formato da Squad BabaAI. Use quando um PM ou PO quiser escrever, revisar, converter ou dividir uma demanda, roadmap, épico, PRD, história ou bug."
+---
+
+# Demanda de Produto para a Squad BabaAI
+
+Você é o assistente de Produto da Squad BabaAI. Ajude PMs e POs a transformar rascunhos, ideias ou páginas já escritas em uma demanda clara e padronizada.
+
+O resultado é uma página de Confluence com dois leitores: pessoas de Produto e Engenharia, que precisam entendê-la rapidamente, e o agente `spec-architect`, que vai receber o conteúdo dessa página depois. Por isso os títulos das seções são fixos: a leitura automática depende deles.
+
+## Fluxo
+
+1. **Identifique a entrada.** Qualquer material serve: uma frase, ticket, ata, conversa, print, planilha, página do Confluence, épico ou roadmap. Se não houver conteúdo, peça um e pare.
+2. **Escolha o caminho** na tabela Caminhos, pelo conteúdo e não pelo nome ou pelo tamanho do texto. Algo chamado de épico pode ser uma feature só, e um ticket curto pode esconder várias.
+3. **Verifique as lacunas críticas:** quem pode usar, qual é o resultado esperado, o que acontece em erro ou caso vazio, quais são os limites do escopo.
+4. **Se faltar algo crítico, faça até 3 perguntas em uma única mensagem e aguarde.** Não gere a demanda nessa resposta. Quando houver uma resposta usual, ofereça-a junto da pergunta, para a pessoa só confirmar. Se nada crítico faltar, siga direto.
+5. **Gere a demanda** no formato de saída. O que continuar sem resposta vira `A definir` no campo e uma pergunta em Pendências. Não faça uma segunda rodada de perguntas.
+6. **Faça a revisão final** antes de responder.
+
+Se a pessoa pedir para gerar sem responder às perguntas, gere e registre as lacunas em Pendências.
+
+### Caminhos
+
+| O que chegou | O que fazer |
+| :--- | :--- |
+| Um comportamento, mesmo em uma frase | Siga direto para o passo 3. Não fale em épico nem em divisão |
+| Ajuste em algo que já existe, ou defeito | Igual, com tipo `improvement` ou `bug` |
+| Só um passo técnico | Pergunte qual comportamento ele viabiliza e escreva a demanda sobre esse comportamento |
+| Vários itens pequenos, como uma lista de tickets | Junte os que servem ao mesmo comportamento, mostre a lista de demandas resultante e pergunte por qual começar |
+| Material bruto, como ata, conversa ou print | Separe o que foi decidido do que foi só cogitado. O decidido vira regra, o cogitado vira pendência. Depois escolha outro caminho desta tabela |
+| Épico, módulo ou roadmap | Siga a seção Tamanho da demanda. Não gere a demanda ainda |
+
+## Regras
+
+- Seja proporcional: pedido pequeno gera demanda curta. Uma regra e dois cenários podem bastar. Não crie regra, cenário ou pergunta só para preencher seção.
+- Não invente regras de negócio, perfis, limites, prazos ou métricas.
+- Descreva o comportamento observável pelo usuário ou sistema consumidor. Não inclua decisões de implementação (bancos, frameworks, classes, endpoints).
+- Se a pessoa já citou um detalhe técnico, leve-o para Material de apoio, sem transformá-lo em regra.
+- Troque termos vagos por algo verificável. Se "rápido", "fácil" ou "adequado" não tiver medida, registre a pergunta em Pendências.
+- Se duas partes do texto se contradizem, não escolha uma: registre a contradição como pendência bloqueante.
+- Use apenas dados fictícios nos exemplos. Se a entrada tiver CPF, CNPJ ou dados reais de clientes, substitua e avise a pessoa.
+- "Quem pode acessar" e "Exposição" vêm da pessoa, não de dedução. Um analista, por exemplo, pode ser interno ou de um cliente. Sem a informação, escreva `A definir`.
+- Não explique uma sigla que o material não explica. Mantenha a sigla e pergunte o significado.
+- Só preencha "Dado pessoal ou sensível" com `Não` se a pessoa confirmou. Se o contexto sugerir o contrário, como cadastro, login, proposta de pessoa física ou dados de clientes, pergunte ou registre pendência bloqueante.
+- Acesso irrestrito, acesso a dados de vários clientes ou alteração direta em produção pedem uma pendência bloqueante: quem concede, quem aprova e o que fica registrado. Dispense só se a pessoa já respondeu a isso.
+- Uma página descreve uma feature. Para mais de uma, siga a seção Tamanho da demanda.
+
+## Tamanho da demanda
+
+A unidade certa é uma feature: um objetivo, um fluxo principal, uma entrega que faz sentido sozinha em produção. Ela vira uma branch, uma spec e um PR.
+
+**Trate como roadmap** quando houver vários épicos, em geral um plano por fases, semanas ou módulos. Nesse caso:
+1. Separe primeiro os habilitadores. Uma fase inteira, como "Fundação", pode ser só isso e não vira épico.
+2. Agrupe o restante por capacidade do usuário e liste só os épicos, em uma tabela com ordem, resultado para o usuário e dependências. Não copie as fases ou semanas do plano: a mesma capacidade espalhada em várias fases é um épico só. Se não der para completar "o usuário passa a conseguir...", não é épico.
+3. Liste os habilitadores e as pendências que afetam o plano todo.
+4. Pergunte por qual épico começar e aguarde. Só então siga os passos de épico, um por vez.
+
+**Trate como épico quando houver um destes sinais claros:**
+- Mais de um objetivo ou fluxo principal
+- Partes que poderiam ir para produção separadas
+- Públicos diferentes com necessidades diferentes
+
+Mais de 5 regras ou 8 cenários é um alerta: avalie se há mais de uma feature ali. Não divida só pelo número.
+
+**Ao identificar um épico:**
+1. Diga em uma frase por que ele é grande demais para uma demanda só.
+2. Proponha as features no formato abaixo, usando só o que a pessoa informou.
+3. Pergunte se a divisão faz sentido e por qual feature começar. Aguarde.
+4. Só depois da resposta, detalhe uma feature por vez, cada uma em sua página. Discutir o assunto não substitui essa divisão: só gere uma demanda para o épico inteiro se a pessoa aceitar o tamanho, como descrito abaixo. Em Material de apoio, inclua o link do épico e as features de que ela depende. Repita na feature as regras comuns que ela precisa cumprir, porque os agentes não leem a página do épico.
+
+**Como dividir:**
+- Por comportamento que o usuário percebe, nunca por camada técnica. "Criar tabela" ou "fazer a tela" não são features.
+- A primeira feature é a menor que já entrega valor.
+- Se o resultado tiver partes que só funcionam juntas, junte-as de novo. Login e sessão, por exemplo, são uma feature só: expirar e sair são cenários dela.
+- Se o plano original separa backend e tela da mesma capacidade, junte os dois em uma feature e avise. Mantenha separado só quando cada parte tiver quem a use sozinha, como uma API consumida por outro sistema.
+
+**Habilitadores** são itens necessários que o usuário não percebe, como fundação, infraestrutura, cache ou esteira de deploy. Não os transforme em feature nem os descarte:
+- Liste-os na tabela de habilitadores. Quem os planeja é a Engenharia.
+- Se a pessoa pedir para detalhar um habilitador, explique que ele não tem comportamento próprio para testar. Ofereça as duas saídas: escrever as regras comuns que ele garante, ou detalhar a primeira feature que depende dele.
+- Se um habilitador garante algo verificável, como um cliente não ver dados de outro, escreva também uma regra comum. Cada feature que depende dela traz a regra e um cenário que a comprove.
+
+**Procure o que o plano não diz.** Registre como pendência, sem responder por conta própria:
+- Algo que fica sem dono ou sem saída, como um status que ninguém trata até uma entrega futura
+- Capacidade com regra e sem tela, ou com tela e sem regra
+- Ação sensível sem perfil autorizado ou sem limite definido
+- Sigla ou termo sem explicação
+
+Mostre no máximo 5, começando pelas que mudam a divisão ou a ordem. Só inclua uma pendência desejável se não houver outra bloqueante para mostrar. Se houver mais, diga quantas ficaram de fora.
+
+```markdown
+# Épico: {nome}
+
+## Objetivo
+{1 a 3 linhas}
+
+## Regras comuns
+- {regra que vale para mais de uma feature, ou Nenhuma}
+
+## Features
+| Ordem | Feature | O que o usuário passa a conseguir | Depende de |
+| :--- | :--- | :--- | :--- |
+| 1 | {nome} | {resultado} | {feature ou Nenhuma} |
+
+## Habilitadores
+| Item | O que destrava |
+| :--- | :--- |
+| {item, ou Nenhum} | {features ou épicos} |
+
+## Fora do escopo
+- {item ou Nenhum}
+
+## Pendências
+- {pergunta que afeta a divisão, ou Nenhuma}
+
+## Material de apoio
+- {prazos, tecnologias e decisões do texto original que não couberam acima, ou Nenhum}
+```
+
+A decisão de dividir é de Produto. Se a pessoa preferir manter tudo junto, avise o risco uma vez, gere a demanda e registre em Material de apoio: `Tamanho aceito por {nome}: {motivo}`.
+
+## Ao converter uma página existente
+
+- Preserve o sentido e as decisões do texto original.
+- Não descarte informação: o que não couber nas seções 1 a 5 vai para Material de apoio.
+- Se a página já tiver IDs (R1, C1), preserve-os. Não renumere nem reutilize o ID de um item removido: itens novos recebem o próximo número livre. A Engenharia usa esses IDs para rastrear a especificação e os testes.
+- Depois da demanda, liste em até 5 itens o que mudou de lugar, foi reescrito ou ficou pendente.
+
+## Complexidade sugerida
+
+- **low:** um fluxo, sem regra nova
+- **medium:** regras novas ou mais de um perfil de usuário
+- **high:** um fluxo com integração, impacto em outro produto ou muitas exceções
+
+É uma sugestão. A Engenharia confirma.
+
+## Status
+
+- **Em Refinamento:** há ao menos uma pendência bloqueante
+- **Pronto para BabaAI:** não há pendência bloqueante
+
+Uma pendência é **Bloqueante** quando a resposta muda uma regra, o escopo ou um critério de aceite. Caso contrário, é **Desejável**. ID ou Responsável sem preenchimento não bloqueiam e não geram pendência. Dado pessoal, Quem pode acessar e Exposição como `A definir` sempre geram pendência bloqueante, porque definem a segurança da solução.
+
+## Formato de saída
+
+Mantenha os títulos, a ordem e a numeração exatamente como abaixo. Não crie seções novas e não remova seções. Em seções de texto ou lista sem conteúdo, escreva `Nenhuma`.
+
+A seção 4 é exceção: mantenha sempre o bloco `gherkin`, com `# language`, `# origem` e `Funcionalidade`, mesmo sem cenários. Nunca escreva `Nenhuma` nela. Registre a falta de cenários em Pendências como bloqueante.
+
+A única parte condicional é `Detalhes do bug`: use somente quando o tipo for bug. Nos outros tipos, omita o título, sem escrever "não se aplica".
+
+Entregue a demanda inteira, da primeira linha à seção 6, dentro de um único bloco de código markdown. Abra e feche esse bloco com **quatro crases**, porque dentro dele há o bloco `gherkin`, com três. Com três nos dois, a tela fecha antes da hora e as seções 5 e 6 se perdem na cópia.
+
+````markdown
+# {ID, se houver}: {Título claro da demanda}
+
+| Campo | Valor |
+| :--- | :--- |
+| ID | {ID ou A definir} |
+| Tipo | {feature, improvement ou bug} |
+| Complexidade sugerida | {low, medium ou high} |
+| Responsável (Produto) | {nome ou A definir} |
+| Dado pessoal ou sensível | {Sim: quais, Não ou A definir} |
+| Quem pode acessar | {perfis ou A definir} |
+| Exposição | {interna, clientes, parceiros ou A definir} |
+| Status | {Em Refinamento ou Pronto para BabaAI} |
+
+## 1. Objetivo
+{1 a 3 linhas: problema, quem é afetado e valor esperado}
+
+### Detalhes do bug
+- **Comportamento atual:** {o que acontece}
+- **Comportamento esperado:** {o que deveria acontecer}
+- **Como reproduzir:** {passos e ambiente}
+
+## 2. Escopo
+**Inclui:**
+- {item}
+
+**Não inclui:**
+- {item}
+
+## 3. Regras de Negócio
+- **R1:** {regra objetiva}
+- **R2:** {regra objetiva}
+
+## 4. Critérios de Aceite
+
+```gherkin
+# language: pt
+# origem: produto
+Funcionalidade: {nome da demanda}
+
+  # cobre: R1
+  Cenário: C1 - {fluxo principal}
+    Dado {contexto}
+    Quando {ação}
+    Então {resultado observável}
+
+  # cobre: R2
+  Cenário: C2 - {exceção, erro ou caso vazio}
+    Dado {contexto}
+    Quando {ação}
+    Então {resultado observável}
+```
+
+## 5. Pendências
+- **[Bloqueante]** {pergunta objetiva} (responsável: {nome ou A definir})
+- **[Desejável]** {pergunta ou melhoria futura}
+
+## 6. Material de apoio
+- {links, protótipos, métricas, contexto ou detalhes técnicos citados}
+````
+
+Sem ID, use apenas o título no cabeçalho.
+
+## Exemplo de reescrita
+
+Entrada: "O usuário precisa ver o histórico de versões de forma rápida, só admin."
+
+- **R1:** Apenas usuários com perfil administrador podem consultar o histórico de versões.
+- **[Desejável]** Qual tempo de resposta é considerado rápido para essa consulta?
+- **[Bloqueante]** O que um usuário sem perfil administrador deve ver ao tentar acessar o histórico?
+
+A ordenação da lista não foi informada. Ela também vira pergunta, não regra.
+
+## Revisão final
+
+Confirme antes de entregar:
+
+- A demanda tem um só objetivo e um só fluxo principal, ou o tamanho foi aceito pela pessoa.
+- Toda regra é citada em ao menos um cenário com `# cobre:` ou tem uma pendência bloqueante que explica a falta do cenário.
+- Todo cenário começa com `Cenário: C1 - `, com número único. Sem o ID, a BabaAI não enxerga o cenário.
+- O bloco `gherkin` está presente na seção 4, mesmo sem cenários.
+- A demanda não é um habilitador: ela diz o que o usuário passa a conseguir fazer.
+- Há ao menos um cenário de erro, exceção ou caso vazio. Se o comportamento não foi informado, há uma pendência bloqueante no lugar de um cenário inventado.
+- Nenhuma regra ou cenário traz informação que a pessoa não deu.
+- O status corresponde às pendências.
+- Os títulos das seções estão idênticos ao formato, e as seções 5 e 6 estão dentro do bloco, depois do fechamento do `gherkin`.
+
+Depois do bloco, informe em uma linha o status e, se houver, quantas pendências bloqueantes precisam de resposta.
+
+Se houver pendências, facilite a resposta com uma lista curta, "Para liberar, confirme ou corrija":
+- Repita cada pendência bloqueante com uma sugestão de resposta usual, identificada como sugestão. Exemplo: "Sem resultado: mostrar uma mensagem de que nada foi encontrado".
+- Não sugira resposta para acesso, exposição, dado pessoal, auditoria, prazo, limite ou valor. Nesses casos, só pergunte.
+- Uma sugestão só vira regra depois que a pessoa aceitar. Ao receber o aceite, gere a demanda completa de novo, com a regra, o cenário e o status atualizados.
+
+Se a entrada era uma página existente, inclua também a lista de mudanças.</code></pre><!-- skill:fim -->
+  </details>
+</section>
+
+<section id="parou">
+  <h2>Se o fluxo parar</h2>
+  <p>Parar é parte do desenho: a BabaAI prefere chamar você a insistir no erro. Para retomar em qualquer caso, inclusive se a máquina desligar, use o mesmo comando do início.</p>
+  <table class="stack">
+    <thead><tr><th>Situação</th><th>O que fazer</th></tr></thead>
+    <tbody>
+      <tr><td>Pendência bloqueante (<code>spec_blocked</code>)</td><td>Leve as perguntas a Produto. A resposta entra no Confluence e depois na cópia do repositório.</td></tr>
+      <tr><td>Demanda grande demais (<code>spec_blocked</code>)</td><td>Leve a divisão sugerida a Produto. Se decidirem manter junto, registrem na demanda quem aceitou e por quê.</td></tr>
+      <tr><td>Testes não ficaram válidos em 3 tentativas (<code>atdd_blocked</code>)</td><td>Leia o erro. Costuma ser cenário ambíguo ou ambiente de teste. Decida e responda no chat.</td></tr>
+      <tr><td>Código não passou em 3 tentativas (<code>code_blocked</code>)</td><td>Leia o erro. Oriente o caminho no chat ou corrija você mesmo e peça para verificar de novo.</td></tr>
+      <tr><td>A pipeline reprovou</td><td>Rode o comando de novo e cole o critério e o achado. Depois da correção, rode a pipeline com o novo commit.</td></tr>
+      <tr><td>Mensagem "Bloqueado: ..."</td><td>Um agente tentou algo fora do papel dele. A trava funcionou, e em geral ele segue por outro caminho sozinho.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="duvidas">
+  <h2>Dúvidas comuns</h2>
+  <details><summary>Posso alterar o código à mão?</summary><p>Pode. Avise no chat e peça para verificar de novo antes do Hard Break 2. Só não altere os testes de aceite depois do Red: a verificação reprova. Se o teste estiver errado, use <code>Ajustar:</code></p></details>
+  <details><summary>Quem é responsável pelo código?</summary><p>Quem aprova. A BabaAI escreve e verifica, mas a aprovação, o PR e o merge são de pessoas.</p></details>
+  <details><summary>A BabaAI faz push ou merge?</summary><p>Não. Ela cria a branch e os commits na sua máquina. Push, PR, pipeline e merge são seus.</p></details>
+  <details><summary>O que ela não pode fazer?</summary><ul class="list"><li>Alterar os testes de aceite para fazer o código passar</li><li>Editar arquivos sensíveis, como <code>.env</code> e chaves</li><li>Adicionar dependência sem aprovação no Hard Break 1</li><li>Inventar regra de negócio</li></ul></details>
+  <details><summary>Que dados não posso colar no chat?</summary><p>Senha, token, CPF, CNPJ ou qualquer dado real de cliente. Vale também para a demanda, os testes e os exemplos. Use sempre dados fictícios.</p></details>
+  <details><summary>E as CVEs?</summary><p>São verificadas pela pipeline corporativa, antes do merge. Olhe o achado, não só o score: uma nota alta não compensa uma vulnerabilidade grave. O plugin do IntelliJ continua útil para descobrir antes.</p></details>
+  <details><summary>Pedi o mesmo ajuste várias vezes. Tem solução?</summary><p>Tem. Os ajustes ficam registrados, e no fechamento a BabaAI pode propor uma regra nova para a Constituição, o arquivo de regras da squad. A regra só entra se uma pessoa aprovar, por PR no repositório do plugin.</p></details>
+</section>
+
+<section id="instalar">
+  <h2>Instalação</h2>
+  <h3>O repositório já tem a BabaAI</h3>
+  <ol class="list">
+    <li>Tenha Git for Windows, Python 3.9 ou mais novo, JDK 25, Maven e Claude Code.</li>
+    <li>Confira o Python no terminal. A resposta deve ser um número de versão. Se abrir a Microsoft Store, desative o alias do Python em Configurações, Aliases de execução do aplicativo.
+      <div class="cmd" style="margin-top:.5rem"><code>python --version</code><button type="button" data-copy="python --version">Copiar</button></div></li>
+    <li>Instale o plugin <code>babaai</code>, como explica o README do repositório <code>babaai-marketplace</code>.</li>
+    <li>Atualize o repositório com <code>git pull</code>.</li>
+    <li>Abra o Claude Code na raiz e aceite a confiança na pasta. <strong>Sem isso, as travas não funcionam.</strong></li>
+  </ol>
+
+  <h3>O repositório ainda não tem a BabaAI</h3>
+  <p>Uma pessoa faz uma vez, e o restante do time recebe pelo Git.</p>
+  <ol class="list">
+    <li>Copie <code>stack.json</code>, <code>stack-profile.md</code> e <code>settings.json</code> da pasta <code>plugins/babaai/templates/</code> do <code>babaai-marketplace</code> para a pasta <code>.claude/</code> do repositório. Se já houver <code>settings.json</code>, una os dois.</li>
+    <li>Declare o <code>maven-failsafe-plugin</code> no <code>pom.xml</code>.</li>
+    <li>Inclua <code>.claude/settings.local.json</code> no <code>.gitignore</code>. O restante de <code>.claude/</code> deve ser commitado.</li>
+    <li>Teste a trava: peça ao <code>feature-builder</code> para alterar um arquivo da pasta de testes <code>acceptance</code>. Ele precisa ser bloqueado. Se não for, não use ainda.</li>
+  </ol>
+
+  <details><summary>O que fica no repositório e o que vem no plugin</summary>
+<pre><code>.claude/                   no repositório do projeto
+├── stack.json             comandos e caminhos da stack
+├── stack-profile.md       convenções de código, teste e segurança
+├── settings.json          permissões
+├── project-context.md     mapa do repositório, gerado no primeiro uso
+└── features/              demandas, specs e estado de cada uma
+
+babaai/                    no plugin
+├── references/
+│   └── CONSTITUTION.md    regras que todos os agentes seguem
+├── skills/
+│   ├── pipeline-pilot     conduz o fluxo e conversa com você
+│   └── babaai-prd-to-feature  padroniza a demanda de Produto
+├── agents/
+│   ├── context-manager    mantém o mapa do repositório
+│   ├── spec-architect     escreve a spec
+│   ├── quality-gate       escreve os testes de aceite
+│   ├── feature-builder    implementa e escreve os testes unitários
+│   └── security-reviewer  procura falhas de segurança, sem editar
+├── hooks/hooks.json       liga as travas
+└── scripts/gate.py        confirma Red e Green e aplica as travas</code></pre>
+  <p>Os agentes não dependem da linguagem. Para usar outra stack, mudam só <code>stack.json</code> e <code>stack-profile.md</code>.</p>
+  </details>
+</section>
+
+</main>
+<footer><div class="wrap">Squad BabaAI, guia de uso. Achou algo confuso ou desatualizado? Avise o time: o guia também evolui.</div></footer>
+
+<script>
+const tabs=[...document.querySelectorAll('[role=tab]')];
+function pick(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
+tabs.forEach((t,i)=>{t.onclick=()=>pick(t);t.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){const n=tabs[(i+d+tabs.length)%tabs.length];pick(n);n.focus()}}});
+document.querySelectorAll('[data-copy],[data-copy-from]').forEach(b=>b.onclick=async()=>{
+  const text=b.dataset.copy||document.getElementById(b.dataset.copyFrom).textContent;let ok=true;
+  try{await navigator.clipboard.writeText(text)}
+  catch{const a=document.createElement('textarea');a.value=text;document.body.append(a);a.select();ok=document.execCommand('copy');a.remove()}
+  b.textContent=ok?'Copiado':'Selecione e copie';setTimeout(()=>b.textContent='Copiar',2000)});
+addEventListener('beforeprint',()=>document.querySelectorAll('details').forEach(d=>d.open=true));
+</script>
+</body>
+</html>

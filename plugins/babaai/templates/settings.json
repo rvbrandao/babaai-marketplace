@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push *)",
+      "Bash(git push)",
+      "Bash(git merge *)",
+      "Bash(git reset --hard *)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(**/*.p12)",
+      "Read(**/*.jks)",
+      "PowerShell(git push *)",
+      "PowerShell(git push)",
+      "PowerShell(git merge *)",
+      "PowerShell(git reset --hard *)"
+    ]
+  }
+}

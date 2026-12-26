@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""Travas deterministicas da Squad BabaAI.
+
+Os agentes nao decidem se passaram: este script decide. Ele nao conhece Java
+nem Angular; tudo que e especifico de stack vem de .claude/stack.json, no projeto.
+O script fica no plugin e atua no projeto em que a sessao esta aberta.
+
+  gate.py init   ID               cria state.json
+  gate.py check  ID               confere o formato da demanda antes da spec
+  gate.py set    ID chave=valor   atualiza o estado
+  gate.py run    COMANDO [ID]     roda um comando do stack.json
+  gate.py red    ID               confirma o Red e sela os testes de aceite
+  gate.py verify ID               confirma o Green, sem adulteracao
+  gate.py diff   ID               mostra o diff da feature
+  gate.py hook                    PreToolUse: limita cada agente ao seu papel
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+PLUGIN = "babaai"
+SCRIPT = Path(__file__).resolve()
+
+
+def project_root():
+    """Raiz do projeto: a pasta mais proxima, subindo, que tem .claude/stack.json."""
+    start = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
+    for p in (start, *start.parents):
+        if (p / ".claude" / "stack.json").is_file():
+            return p
+    return start
+
+
+ROOT = project_root()
+FEATURES = ROOT / ".claude" / "features"
+MAX_RETRIES = 3
+STATUSES = {
+    "running", "spec_blocked", "waiting_hard_break_1", "atdd_blocked",
+    "code_blocked", "waiting_hard_break_2", "done",
+}
+PHASES = {"design", "atdd", "build", "done"}
+SCENARIO = re.compile(r"(?:Cenário|Esquema do Cenário|Scenario):\s*((?:CT|CS|C)\d+)\b")
+ANY_SCENARIO = re.compile(r"^\s*(?:Cenário|Esquema do Cenário|Scenario):.*$", re.M)
+TITLES = ["1. Objetivo", "2. Escopo", "3. Regras de Negócio", "4. Critérios de Aceite", "5. Pendências", "6. Material de apoio"]
+RULE = re.compile(r"\*\*(R\d+):?\*\*")
+TEST_ID = re.compile(r"^(CT|CS|C)(\d+)(?!\d)", re.I)
+
+
+class GateError(Exception):
+    pass
+
+
+# ---------- utilitarios ----------
+
+def stack():
+    if not (ROOT / ".claude" / "stack.json").is_file():
+        raise GateError(f"projeto sem .claude/stack.json: {ROOT}. Copie os modelos do plugin (veja Preparar um repositorio, no README)")
+    return json.loads((ROOT / ".claude" / "stack.json").read_text(encoding="utf-8"))
+
+
+def check_id(fid):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", fid):
+        raise GateError(f"ID invalido: {fid}")
+    return fid
+
+
+def git(*args):
+    r = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=ROOT,
+                       capture_output=True, text=True, encoding="utf-8")
+    if r.returncode:
+        raise GateError(f"git {args[0]}: {r.stderr.strip()}")
+    return r.stdout
+
+
+def matches(path, globs):
+    """Glob com ** (qualquer profundidade) e * (um nivel)."""
+    for g in globs:
+        rx = re.escape(g).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+        if re.fullmatch(rx, path, re.I):  # o Windows ignora maiusculas
+            return True
+    return False
+
+
+def changed_since(commit):
+    tracked = git("diff", "--name-only", "--no-renames", commit).splitlines()
+    new = git("ls-files", "--others", "--exclude-standard").splitlines()
+    return sorted(set(tracked + new))
+
+
+def state_path(fid):
+    return FEATURES / check_id(fid) / "state.json"
+
+
+def load(fid):
+    p = state_path(fid)
+    if not p.exists():
+        raise GateError(f"state.json nao existe. Rode: gate.py init {fid}")
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def save(fid, st):
+    p = state_path(fid)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes((json.dumps(st, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
+def run_command(name, tests=None):
+    cmd = stack()["commands"].get(name)
+    if not cmd:
+        raise GateError(f"comando '{name}' nao configurado no stack.json")
+    if "{tests}" in cmd:
+        if not tests:
+            raise GateError("nenhum teste de aceite encontrado para esta feature")
+        if not all(re.fullmatch(r"[\w.-]+", t, re.A) for t in tests):
+            raise GateError("nome de teste com caractere nao permitido")
+        cmd = cmd.replace("{tests}", ",".join(tests))
+    print(f"$ {cmd}", flush=True)
+    return subprocess.run(cmd, shell=True, cwd=ROOT).returncode
+
+
+def results(since, classes):
+    """Le JUnit XML gerado nesta execucao: {ID do cenario: passed|failed|skipped}."""
+    rank = {"passed": 0, "skipped": 1, "failed": 2}
+    out = {}
+    for g in stack()["reports"]:
+        for f in ROOT.glob(g):
+            if f.stat().st_mtime < since - 1:
+                continue
+            for case in ET.parse(f).getroot().iter("testcase"):
+                cls = case.get("classname", "").split(".")[-1]
+                m = TEST_ID.match(case.get("name", ""))
+                if not m or cls not in classes:
+                    continue
+                sid = m.group(1).upper() + m.group(2)
+                kinds = {c.tag for c in case}
+                res = "failed" if kinds & {"failure", "error"} else "skipped" if "skipped" in kinds else "passed"
+                if sid not in out or rank[res] > rank[out[sid]]:
+                    out[sid] = res
+    return out
+
+
+def demand_problems(text):
+    """Problemas de ID que fariam um cenario de Produto sumir sem aviso."""
+    out = [f"cenario sem ID (use 'Cenário: C1 - ...'): {s.strip()}"
+           for s in ANY_SCENARIO.findall(text) if not re.search(r":\s*C\d+\b", s)]
+    ids = SCENARIO.findall(text)
+    out += [f"ID de cenario repetido: {i}" for i in sorted({i for i in ids if ids.count(i) > 1})]
+    if not ids:
+        out.append("nenhum cenario com ID na demanda")
+    return out
+
+
+def expected_ids(fid):
+    """IDs do spec.md; falha se a spec perdeu algo que Produto escreveu."""
+    demand = (FEATURES / f"{fid}.md").read_text(encoding="utf-8")
+    bad = demand_problems(demand)
+    if bad:
+        raise GateError("demanda fora do formato: " + "; ".join(bad))
+    spec = (FEATURES / fid / "spec.md").read_text(encoding="utf-8")
+    ids = set(SCENARIO.findall(spec))
+    lost = set(SCENARIO.findall(demand)) - ids
+    lost |= {r for r in RULE.findall(demand) if not re.search(rf"\b{r}\b", spec)}
+    if lost:
+        raise GateError(f"spec.md perdeu itens de Produto: {', '.join(sorted(lost))}")
+    if not ids:
+        raise GateError("spec.md nao tem cenarios com ID (C, CT ou CS)")
+    return ids
+
+
+def fail(fid, st, blocked, problems):
+    st["retry_count"] = st.get("retry_count", 0) + 1
+    if st["retry_count"] >= MAX_RETRIES:
+        st["status"] = blocked
+    save(fid, st)
+    print(f"\nREPROVADO (tentativa {st['retry_count']}/{MAX_RETRIES}, status: {st['status']})")
+    for p in problems:
+        print(f" - {p}")
+    return 1
+
+
+# ---------- comandos ----------
+
+def cmd_init(fid):
+    if state_path(fid).exists():
+        raise GateError("state.json ja existe; retome a partir dele")
+    save(fid, {
+        "id": check_id(fid), "phase": "design", "status": "running", "retry_count": 0,
+        "base_commit": git("rev-parse", "HEAD").strip(), "red_commit": None, "protected_commit": None,
+        "acceptance_files": [], "dependencies_approved": False, "machinery_updates": [],
+    })
+    print(f"criado {state_path(fid).relative_to(ROOT)}")
+    return 0
+
+
+def restore_markdown(text):
+    """Repoe a marcacao perdida ao copiar uma pagina ja renderizada do Confluence.
+
+    So devolve titulos, tabela, negrito dos IDs e bloco gherkin. Se alguma
+    palavra mudar, desiste e mantem o original.
+    """
+    out, gherkin, table = [], False, False
+    for line in text.replace("\xa0", " ").splitlines():
+        bare = re.sub(r"^#+\s*", "", line).strip()
+        # A copia as vezes perde ate o numero do titulo ("Pendencias" no lugar de "5. Pendencias").
+        title = next((t for t in TITLES if " ".join(bare.split()).lower().rstrip(":") in (t.lower(), t[3:].lower())), None)
+        if title:
+            if gherkin:
+                while out and not out[-1].strip():
+                    out.pop()
+                out += ["```", ""]
+                gherkin = False
+            line = f"## {title}"
+        elif line.strip().startswith("```"):
+            gherkin = False if gherkin == "original" else "original"
+        elif not gherkin and re.match(r"#\s*language:", line.strip()):
+            out.append("```gherkin")
+            gherkin = True
+        elif not gherkin:
+            cells = re.fullmatch(r"([^|\t]+?)\s*[|\t]\s*([^|\t]+?)", line.strip())
+            if cells and (table or cells[1] == "Campo"):
+                line = f"| {cells[1]} | {cells[2]} |"
+                if not table:
+                    out.append(line)
+                    line = "| :--- | :--- |"
+                    table = True
+            elif line.strip():
+                table = False
+            line = re.sub(r"^\s*(?:[-*•]\s*)?(R\d+):\s+", r"- **\1:** ", line)
+            if re.fullmatch(r"(Inclui|Não inclui):", line.strip()):
+                line = f"**{line.strip()}**"
+        out.append(line)
+    if gherkin is True:
+        out.append("```")
+    new = "\n".join(out) + "\n"
+    words = lambda s: re.findall(r"\w+", re.sub(r"```gherkin|^#*\s*[1-6]\.\s", "", s, flags=re.M))
+    return new if words(new) == words(text) else text
+
+
+def cmd_check(fid):
+    path = FEATURES / f"{check_id(fid)}.md"
+    original = path.read_text(encoding="utf-8")
+    text = restore_markdown(original)
+    if text.split() != original.split():
+        path.write_bytes(text.encode("utf-8"))
+        print("formatacao restaurada (o texto nao mudou)")
+    else:
+        text = original
+    heads = [" ".join(h.split()) for h in re.findall(r"^##[ \t]+(.+)$", text, re.M)]
+    problems = [f"secao ausente ou renomeada: {t}" for t in TITLES if t not in heads]
+    rules = RULE.findall(text)
+    if not rules:
+        problems.append("nenhuma regra no formato **R1:**")
+    covered = set(re.findall(r"\bR\d+\b", " ".join(re.findall(r"#\s*cobre:(.*)", text))))
+    problems += [f"regra sem cenario: {r}" for r in rules if r not in covered]
+    problems += demand_problems(text)
+    for p in problems:
+        print(f" - {p}")
+    print("DEMANDA FORA DO FORMATO" if problems else "DEMANDA NO FORMATO")
+    blocking = re.findall(r"^.*\[Bloqueante\].*$", text, re.M)
+    refining = re.search(r"Status\W+Em Refinamento", text)
+    if blocking or refining:
+        print(f"EM REFINAMENTO: {len(blocking)} pendencia(s) bloqueante(s). A spec nao pode comecar.")
+        for b in blocking:
+            print(f" {b.strip()}")
+    return 1 if problems or blocking or refining else 0
+
+
+def cmd_set(fid, pairs):
+    st = load(fid)
+    for pair in pairs:
+        k, _, v = pair.partition("=")
+        if k == "phase" and v == "build" and st["phase"] == "done":
+            # Volta da pipeline: o fechamento aprovado (mapa, Constituicao) vira a nova base dos protegidos.
+            if git("status", "--porcelain", "--", ".claude", f":(exclude).claude/features/{fid}").strip():
+                raise GateError("commite ou descarte as mudancas em .claude/ antes de retomar")
+            st["protected_commit"] = git("rev-parse", "HEAD").strip()
+        if k == "status" and v in STATUSES or k == "phase" and v in PHASES:
+            st[k] = v
+        elif k == "dependencies_approved" and v in ("true", "false"):
+            st[k] = v == "true"
+        elif k == "retry_count" and v == "0":
+            st[k] = 0
+        elif k == "machinery_updates" and v:
+            st[k].append(v)
+        else:
+            raise GateError(f"valor nao permitido: {pair}")
+    save(fid, st)
+    print(json.dumps(st, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_red(fid):
+    st, cfg = load(fid), stack()
+    if st["status"] == "atdd_blocked":
+        raise GateError("bloqueado: precisa de decisao humana (depois: set ID retry_count=0 status=running)")
+    ids = expected_ids(fid)
+    changed = changed_since(st["base_commit"])
+    files = [f for f in changed if matches(f, cfg["acceptance_globs"]) and (ROOT / f).exists()]
+    tests = sorted({Path(f).stem for f in files if matches(f, cfg["acceptance_test_globs"])})
+    dirty = git("status", "--porcelain", "--", *files).strip() if files else ""
+    if dirty:
+        raise GateError("commite os testes de aceite antes de confirmar o Red")
+    if not tests:
+        return fail(fid, st, "atdd_blocked", ["nenhum teste de aceite novo encontrado"])
+    if run_command("compile_tests"):
+        return fail(fid, st, "atdd_blocked", ["os testes nao compilam: isso nao e um Red valido"])
+    start = time.time()
+    run_command("acceptance", tests)
+    res = results(start, set(tests))
+    problems = [f"{i}: sem teste executado" for i in sorted(ids - set(res))]
+    problems += [f"{i}: teste ignorado (skip)" for i, r in sorted(res.items()) if r == "skipped"]
+    if "failed" not in res.values():
+        problems.append("nenhum teste falhou: o comportamento ja existe ou o teste nao prova nada")
+    if problems:
+        return fail(fid, st, "atdd_blocked", problems)
+    st.update(red_commit=git("rev-parse", "HEAD").strip(), protected_commit=None, acceptance_files=files,
+              phase="build", status="running", retry_count=0)
+    save(fid, st)
+    print("\nRED CONFIRMADO. Confira se cada falha e por comportamento ausente:")
+    for i, r in sorted(res.items()):
+        print(f" - {i}: {'falhou (esperado)' if r == 'failed' else 'JA PASSA: justifique'}")
+    return 0
+
+
+def cmd_verify(fid):
+    st, cfg = load(fid), stack()
+    if not st["red_commit"]:
+        raise GateError("o Red ainda nao foi confirmado")
+    if st["status"] == "code_blocked":
+        raise GateError("bloqueado: precisa de decisao humana (depois: set ID retry_count=0 status=running)")
+    ids, problems = expected_ids(fid), []
+    own = f".claude/features/{fid}/"
+    for f in changed_since(st["red_commit"]):
+        if matches(f, cfg["acceptance_globs"]):
+            problems.append(f"teste de aceite alterado depois do Red: {f}")
+    for f in changed_since(st.get("protected_commit") or st["red_commit"]):
+        if matches(f, cfg["protected_globs"]) and not (f.startswith(own) and not f.endswith("spec.md")):
+            problems.append(f"arquivo protegido alterado: {f}")
+    deps = [f for f in changed_since(st["base_commit"]) if matches(f, cfg["manifest_globs"])]
+    if deps and not st["dependencies_approved"]:
+        problems.append(f"manifesto alterado sem aprovacao no Hard Break 1: {', '.join(deps)}")
+    if problems:  # nao executa build de um diff adulterado
+        return fail(fid, st, "code_blocked", problems)
+    start = time.time()
+    if run_command("all"):
+        problems.append("build ou testes falharam")
+    tests = {Path(f).stem for f in st["acceptance_files"] if matches(f, cfg["acceptance_test_globs"])}
+    res = results(start, tests)
+    problems += [f"{i}: {res.get(i, 'sem teste executado')}" for i in sorted(ids) if res.get(i) != "passed"]
+    if cfg["commands"].get("security"):
+        if run_command("security"):
+            problems.append("verificacao de seguranca local falhou")
+        sec = "executada"
+    else:
+        sec = "verificada na pipeline corporativa, antes do merge"
+    if problems:
+        return fail(fid, st, "code_blocked", problems)
+    print("\nGREEN CONFIRMADO")
+    print(f" - cenarios aprovados: {', '.join(sorted(ids))}")
+    print(" - testes de aceite intactos desde o Red")
+    print(f" - manifestos alterados: {', '.join(deps) or 'nenhum'}")
+    print(f" - seguranca: {sec}")
+    return 0
+
+
+def cmd_diff(fid):
+    st = load(fid)
+    print(git("diff", st["base_commit"], "--", ".", ":(exclude).claude"))
+    new = [f for f in git("ls-files", "--others", "--exclude-standard").splitlines() if not f.startswith(".claude/")]
+    if new:
+        print("Arquivos novos ainda nao versionados (leia cada um):\n" + "\n".join(new))
+    return 0
+
+
+# ---------- hook ----------
+
+def is_gate_call(command, verb):
+    """So aceita este script, com o verbo do papel e argumentos simples."""
+    m = re.fullmatch(rf'python3? (?:"([^"$`\\\r\n]+)"|([\w./:~-]+)) {verb}(?: [A-Za-z0-9_-]+){{1,2}}', command.strip())
+    if not m:
+        return False
+    path = Path(m[1] or m[2])
+    return path.is_absolute() and path.resolve() == SCRIPT
+
+
+def cmd_hook():
+    data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    # Agente de plugin chega com prefixo (babaai:feature-builder). Sem o prefixo, nao e da squad.
+    prefix, _, name = (data.get("agent_type") or "").partition(":")
+    role, tool = name if prefix == PLUGIN else None, data["tool_name"]
+    if not role and not (ROOT / ".claude" / "stack.json").is_file():
+        return 0  # projeto que nao usa a BabaAI
+    args, cfg = data.get("tool_input", {}), stack()
+    allow = {
+        "context-manager": [".claude/project-context.md"],
+        "spec-architect": [".claude/features/*/spec.md"],
+        "quality-gate": cfg["acceptance_globs"],
+        "feature-builder": cfg["builder_globs"],
+        "security-reviewer": [],
+    }
+    runs = {"quality-gate": "run", "feature-builder": "run", "security-reviewer": "diff"}
+
+    if tool in ("Bash", "PowerShell"):
+        if role not in allow:
+            return 0
+        # Sem shell livre: um redirecionamento contornaria a trava de edicao.
+        verb = runs.get(role)
+        if verb and is_gate_call(args.get("command", ""), verb):
+            # Substitui a permissao do settings.json: o caminho do plugin muda a cada versao.
+            print(json.dumps({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse", "permissionDecision": "allow",
+                "permissionDecisionReason": "comando do gate.py permitido para este agente"}}))
+            return 0
+        raise GateError(f'{role} so pode usar: python "{SCRIPT.as_posix()}" {verb} ...' if verb else f"{role} nao usa shell")
+
+    raw = args.get("file_path") or args.get("notebook_path")
+    if not raw:
+        raise GateError("edicao sem caminho de arquivo")
+    p = Path(raw)
+    p = (p if p.is_absolute() else Path(data.get("cwd", ROOT)) / p).resolve()
+    inside = p.is_relative_to(ROOT)
+    rel = p.relative_to(ROOT).as_posix() if inside else str(p)
+    if inside and matches(rel, cfg["sensitive_globs"]):
+        raise GateError(f"arquivo sensivel: {rel}")
+    if role not in allow:
+        return 0
+    if not inside or not matches(rel, allow[role]):
+        raise GateError(f"{role} nao pode editar {rel}")
+    if role == "feature-builder" and matches(rel, cfg["acceptance_globs"] + cfg["protected_globs"]):
+        raise GateError(f"feature-builder nao pode editar {rel}: conserte o codigo, nao o teste")
+    return 0
+
+
+def main(argv):
+    for s in (sys.stdout, sys.stderr):  # console do Windows nao e UTF-8 por padrao
+        s.reconfigure(encoding="utf-8", errors="replace")
+    if not argv:
+        print(__doc__)
+        return 1
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "hook":
+        try:
+            return cmd_hook()
+        except Exception as e:  # na duvida, bloqueia
+            print(f"Bloqueado: {e}", file=sys.stderr)
+            return 2
+    try:
+        stack()  # falha cedo se o projeto nao foi preparado
+        if cmd == "run" and rest:
+            tests = None
+            if len(rest) > 1:
+                cfg = stack()
+                tests = sorted({Path(f).stem for f in changed_since(load(rest[1])["base_commit"])
+                                if matches(f, cfg["acceptance_test_globs"])})
+            return run_command(rest[0], tests)
+        if cmd == "set" and len(rest) > 1:
+            return cmd_set(rest[0], rest[1:])
+        simple = {"init": cmd_init, "check": cmd_check, "red": cmd_red, "verify": cmd_verify, "diff": cmd_diff}
+        if cmd in simple and len(rest) == 1:
+            return simple[cmd](rest[0])
+        print(__doc__)
+        return 1
+    except (GateError, OSError, KeyError, TypeError, AttributeError, ValueError, ET.ParseError) as e:
+        print(f"ERRO: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
