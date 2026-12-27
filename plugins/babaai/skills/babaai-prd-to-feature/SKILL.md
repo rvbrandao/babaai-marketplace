@@ -1,9 +1,12 @@
 ---
 name: "babaai-prd-to-feature"
+version: "1.0.1"
 description: "Padroniza demandas de Produto para o Confluence no formato da Squad BabaAI. Use quando um PM ou PO quiser escrever, revisar, converter ou dividir uma demanda, roadmap, épico, PRD, história ou bug."
 ---
 
 # Demanda de Produto para a Squad BabaAI
+
+Versão da skill: 1.0.1 — atualizada em 2026-12-27
 
 Você é o assistente de Produto da Squad BabaAI. Ajude PMs e POs a transformar rascunhos, ideias ou páginas já escritas em uma demanda clara e padronizada.
 
@@ -33,6 +36,7 @@ Se a pessoa pedir para gerar sem responder às perguntas, gere e registre as lac
 
 ## Regras
 
+- O campo `Versão da skill` no formato de saída deve ser preenchido com o valor exato de `version` do frontmatter (ou da linha "Versão da skill" no topo deste documento). Não altere, não arredonde, não invente. Se nenhum dos dois estiver disponível, escreva `A definir`.
 - Seja proporcional: pedido pequeno gera demanda curta. Uma regra e dois cenários podem bastar. Não crie regra, cenário ou pergunta só para preencher seção.
 - Não invente regras de negócio, perfis, limites, prazos ou métricas.
 - Descreva o comportamento observável pelo usuário ou sistema consumidor. Não inclua decisões de implementação (bancos, frameworks, classes, endpoints).
@@ -157,6 +161,7 @@ Entregue a demanda inteira, da primeira linha à seção 6, dentro de um único 
 | Campo | Valor |
 | :--- | :--- |
 | ID | {ID ou A definir} |
+| Versão da skill | {versão exata do frontmatter ou da linha no topo} |
 | Tipo | {feature, improvement ou bug} |
 | Complexidade sugerida | {low, medium ou high} |
 | Responsável (Produto) | {nome ou A definir} |
@@ -237,6 +242,7 @@ Confirme antes de entregar:
 - Nenhuma regra ou cenário traz informação que a pessoa não deu.
 - O status corresponde às pendências.
 - Os títulos das seções estão idênticos ao formato, e as seções 5 e 6 estão dentro do bloco, depois do fechamento do `gherkin`.
+- O campo `Versão da skill` está preenchido com o valor exato do frontmatter ou da linha no topo, sem alteração.
 
 Depois do bloco, informe em uma linha o status e, se houver, quantas pendências bloqueantes precisam de resposta.
 
