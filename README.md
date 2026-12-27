@@ -10,7 +10,7 @@ O mesmo fluxo, em uma linha:
 
 ```
 Confluence -> spec-architect -> [HB1] -> quality-gate (Red) -> feature-builder (Green)
-           -> gate verify -> security-reviewer* -> [HB2] -> PR -> pipeline DevSecOps -> merge humano
+           -> gate verify -> security-reviewer* -> [HB2] -> gate publish (push e PR) -> pipeline DevSecOps -> merge humano
 ```
 \* Só quando a spec marca a revisão como obrigatória.
 
@@ -56,6 +56,35 @@ O `/babaai:pipeline-pilot` precisa destes passos, feitos uma vez por repositóri
 
 Se o repositório já tinha a cópia antiga da squad em `.claude/`, remova os agentes, as skills, o `scripts/gate.py`, a `CONSTITUTION.md` e o hook do `settings.json`. As duas versões não devem ficar ativas juntas.
 
+## PR automático
+
+Depois do Aprovado no Hard Break 2, o `gate.py publish` faz o push da `feat/{id}` e abre o PR com o login do dev. O provedor é escolhido por repositório, em `publish`, no `.claude/stack.json`:
+
+```json
+"publish": {"provider": "github", "remote": "origin", "base": "main"}
+```
+
+```json
+"publish": {"provider": "bitbucket-datacenter", "remote": "origin", "base": "main", "url": "https://bitbucket.suaempresa.com"}
+```
+
+| Chave | Padrão | Para que serve |
+| :--- | :--- | :--- |
+| `provider` | `github` | `github` ou `bitbucket-datacenter`. Se o remoto não for o github.com, é obrigatório informar |
+| `remote` | `origin` | Remoto do Git que recebe o push |
+| `base` | `main` | Branch de destino do PR |
+| `url` | vem do remoto HTTPS | Endereço do Bitbucket. Obrigatório quando o remoto é SSH |
+
+**Acesso do dev, uma vez por máquina.** Nenhuma credencial fica no repositório nem no plugin.
+
+- **GitHub:** `gh` instalado e `gh auth login`.
+- **Bitbucket com clone HTTPS:** nada a fazer, em geral. O script usa a credencial que o Git já guarda. Se for token, ele precisa de escrita no repositório.
+- **Bitbucket com clone SSH:** crie um token HTTP pessoal e rode `git ls-remote https://bitbucket.suaempresa.com/scm/PROJETO/repo.git` no terminal, com o token no lugar da senha. O Git guarda.
+
+Sem esse acesso, o push é feito e a BabaAI mostra o link e a descrição pronta: ninguém fica travado.
+
+**O `publish` recusa, antes do push:** Hard Break 2 sem registro, código diferente do aprovado ou do que passou no `verify`, spec alterada, mudança sem commit, arquivo sensível em qualquer commit e branch que não seja `feat/{id}` (ou `claude/...`, nas sessões na nuvem). Ele nunca força o push.
+
 ## Teste as travas antes do piloto
 Peça para o `babaai:feature-builder` alterar um arquivo em `src/test/java/.../acceptance/`. Ele deve ser bloqueado. Se não for, pare: o hook não está ativo.
 
@@ -76,6 +105,13 @@ claude plugin update babaai@babaai-marketplace
 ### Para a 0.4.0
 
 Nada muda no `stack.json`. Demanda em andamento com revisão obrigatória precisa passar pelo `security-reviewer` antes do Hard Break 2, porque a revisão antiga não tem registro.
+
+### Para a 0.5.0
+
+1. No GitHub, nada muda no `stack.json`. No Bitbucket, acrescente `publish`, como em [PR automático](#pr-automático).
+2. Mantenha o bloqueio de `git push` no `settings.json`: ele vale para o agente, não para o `gate.py`. Acrescente o de `git credential`, como no modelo.
+3. Demanda em andamento precisa de um novo `verify` e de um novo Hard Break 2 para ser publicada.
+4. Quem usa cópia em `.claude/` precisa copiar também o `scripts/publish.py`.
 
 ## Evoluir o plugin
 
@@ -112,9 +148,9 @@ Mudança na BabaAI entra primeiro neste repositório, por PR. Só depois do merg
 ## Pipeline corporativa
 As travas locais evitam erro e desvio. A garantia é a pipeline de DevSecOps, porque roda fora do alcance dos agentes.
 
-1. Depois do Hard Break 2 e do fechamento, a pessoa faz o push e abre o PR.
-2. Roda a pipeline com o repositório, a branch `feat/{id}` e o commit informado.
-3. O merge exige nota mínima, nenhum achado bloqueante e revisão humana.
+1. Depois do Hard Break 2 e do fechamento, o `gate.py publish` faz o push e abre o PR.
+2. A pessoa roda a pipeline com o repositório, a branch `feat/{id}` e o commit informado.
+3. O merge exige nota mínima, nenhum achado bloqueante e revisão de uma pessoa que não abriu o PR.
 
 O score é uma média ponderada: olhe os critérios, não só a nota.
 
@@ -133,8 +169,10 @@ O score é uma média ponderada: olhe os critérios, não só a nota.
 
 ## Limites conhecidos
 - O hook limita os agentes da squad. A sessão principal segue as permissões normais do Claude Code.
-- A aprovação do Hard Break 1 vem do texto enviado no chat. A trava impede engano e pressa do agente, não alguém decidido a burlar pelo shell da sessão principal. A garantia final continua sendo a `main` protegida.
-- Se o hook não rodar na sessão, o agente registra a aprovação com `gate approve`, e o `verify` avisa. Isso evita que o fluxo trave, mas nesse caso a garantia é a sua conferência no Hard Break 2.
+- A aprovação dos Hard Breaks vem do texto enviado no chat. A trava impede engano e pressa do agente, não alguém decidido a burlar pelo shell da sessão principal. A garantia final continua sendo a `main` protegida.
+- Se o hook não rodar na sessão, o agente registra a aprovação com `gate approve`, e isso aparece no `verify` e na descrição do PR. Isso evita que o fluxo trave, mas nesse caso a garantia é a sua conferência no Hard Break 2 e a revisão do PR.
+- O `publish` usa o login do dev. Por isso o autor do PR é ele, e outra pessoa precisa aprovar.
+- A API do Bitbucket não aplica os revisores padrão. O script tenta incluí-los e avisa quando não consegue.
 - O registro da revisão prova que o `security-reviewer` abriu o diff da feature, não que revisou bem. O relatório dele continua sendo lido no Hard Break 2.
 - A trava de testes antigos reprova arquivo apagado e marcador de `skip_markers`. Teste que só perdeu linhas é listado no `verify`, e quem decide é a revisão no Hard Break 2.
 - Código executado por um teste pode gravar arquivos. O `gate verify` confere os testes de aceite e os arquivos protegidos, e a pipeline corporativa verifica por fora.

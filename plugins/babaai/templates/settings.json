@@ -3,6 +3,7 @@
     "deny": [
       "Bash(git push *)",
       "Bash(git push)",
+      "Bash(git credential *)",
       "Bash(git merge *)",
       "Bash(git reset --hard *)",
       "Read(**/.env)",
@@ -13,6 +14,7 @@
       "Read(**/*.jks)",
       "PowerShell(git push *)",
       "PowerShell(git push)",
+      "PowerShell(git credential *)",
       "PowerShell(git merge *)",
       "PowerShell(git reset --hard *)"
     ]
