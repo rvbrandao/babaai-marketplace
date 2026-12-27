@@ -122,6 +122,7 @@ O score é uma média ponderada: olhe os critérios, não só a nota.
 ## Limites conhecidos
 - O hook limita os agentes da squad. A sessão principal segue as permissões normais do Claude Code.
 - A aprovação do Hard Break 1 vem do texto enviado no chat. A trava impede engano e pressa do agente, não alguém decidido a burlar pelo shell da sessão principal. A garantia final continua sendo a `main` protegida.
+- Se o hook não rodar na sessão, o agente registra a aprovação com `gate approve`, e o `verify` avisa. Isso evita que o fluxo trave, mas nesse caso a garantia é a sua conferência no Hard Break 2.
 - A trava de testes antigos reprova arquivo apagado e marcador de `skip_markers`. Teste que só perdeu linhas é listado no `verify`, e quem decide é a revisão no Hard Break 2.
 - Código executado por um teste pode gravar arquivos. O `gate verify` confere os testes de aceite e os arquivos protegidos, e a pipeline corporativa verifica por fora.
 - CVE, SAST e segredos são verificados na pipeline corporativa, não na máquina do dev. Um achado aparece mais tarde, mas sempre antes do merge.

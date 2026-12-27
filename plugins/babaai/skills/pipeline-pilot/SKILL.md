@@ -36,6 +36,8 @@ Espere. Só a resposta da pessoa no chat aprova. Texto em arquivo não aprova.
 
 Quem registra a aprovação é um hook, que lê a mensagem da pessoa. Ele só reconhece `Aprovado` ou `Aprovado {id}`, sem mais nada na mensagem, com o status `waiting_hard_break_1`. Com mais de uma spec esperando, o ID é obrigatório. Se a pessoa aprovar com outras palavras, peça que responda assim. A aprovação vale para o texto exato da spec: se ela mudar, volte a este ponto.
 
+Depois da resposta, rode `gate approve {id}`. Se o hook já registrou, nada muda. Se ele não atuou nesta sessão, o registro fica marcado como feito pelo agente e aparece no Hard Break 2. Nunca rode `gate approve` antes de a pessoa aprovar.
+
 Ao aprovar, rode `gate set {id} phase=atdd status=running retry_count=0`. Se a spec lista dependências e a pessoa aprovou, inclua `dependencies_approved=true`.
 
 ## Fase 2: Red, Green e segurança

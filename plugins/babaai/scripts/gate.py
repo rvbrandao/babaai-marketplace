@@ -9,6 +9,7 @@ O script fica no plugin e atua no projeto em que a sessao esta aberta.
   gate.py check  ID               confere o formato da demanda antes da spec
   gate.py set    ID chave=valor   atualiza o estado
   gate.py run    COMANDO [ID]     roda um comando do stack.json
+  gate.py approve ID              registra o Hard Break 1 quando o hook nao atuou
   gate.py red    ID               confirma o Red e sela os testes de aceite
   gate.py verify ID               confirma o Green, sem adulteracao
   gate.py diff   ID               mostra o diff da feature
@@ -246,7 +247,7 @@ def cmd_init(fid):
         raise GateError("state.json ja existe; retome a partir dele")
     save(fid, {
         "id": check_id(fid), "phase": "design", "status": "running", "retry_count": 0,
-        "base_commit": git("rev-parse", "HEAD").strip(), "spec_approved": None, "red_commit": None, "protected_commit": None,
+        "base_commit": git("rev-parse", "HEAD").strip(), "spec_approved": None, "approved_by": None, "red_commit": None, "protected_commit": None,
         "acceptance_files": [], "proven_ids": [], "dependencies_approved": False, "machinery_updates": [],
     })
     print(f"criado {state_path(fid).relative_to(ROOT)}")
@@ -350,6 +351,18 @@ def cmd_set(fid, pairs):
     return 0
 
 
+def cmd_approve(fid):
+    """Saida para a sessao em que o hook nao roda. Fica marcado, para a pessoa conferir no Hard Break 2."""
+    st = load(fid)
+    if st["status"] != "waiting_hard_break_1":
+        raise GateError("so ha o que aprovar com status waiting_hard_break_1")
+    if st.get("spec_approved") != spec_hash(fid):  # nao rebaixa o que o hook ja registrou
+        st.update(spec_approved=spec_hash(fid), approved_by="agente")
+        save(fid, st)
+    print(f"Hard Break 1 registrado por: {st['approved_by']}")
+    return 0
+
+
 def cmd_red(fid):
     st, cfg = load(fid), stack()
     if st["status"] == "atdd_blocked":
@@ -447,6 +460,8 @@ def cmd_verify(fid):
         print(" - testes que ja existiam e perderam linhas (confira no Hard Break 2):")
         for e in edited:
             print(f"   {e}")
+    if st.get("approved_by") != "pessoa":
+        print(" - ATENCAO: o Hard Break 1 foi registrado pelo agente, porque o hook nao atuou. Confirme que voce aprovou a spec")
     print(f" - manifestos alterados: {', '.join(deps) or 'nenhum'}")
     print(f" - seguranca: {sec}")
     return 0
@@ -552,7 +567,7 @@ def cmd_prompt():
         ROOT = waiting[fid]
         FEATURES = ROOT / ".claude" / "features"
         st = load(fid)
-        st["spec_approved"] = spec_hash(fid)
+        st.update(spec_approved=spec_hash(fid), approved_by="pessoa")
         save(fid, st)
         print(f"gate.py: Hard Break 1 de {fid} aprovado e registrado.")
     return 0
@@ -588,7 +603,7 @@ def main(argv):
             return run_command(rest[0], tests)
         if cmd == "set" and len(rest) > 1:
             return cmd_set(rest[0], rest[1:])
-        simple = {"init": cmd_init, "check": cmd_check, "red": cmd_red, "verify": cmd_verify, "diff": cmd_diff}
+        simple = {"init": cmd_init, "check": cmd_check, "approve": cmd_approve, "red": cmd_red, "verify": cmd_verify, "diff": cmd_diff}
         if cmd in simple and len(rest) == 1:
             return simple[cmd](rest[0])
         print(__doc__)
