@@ -9,20 +9,23 @@ O script fica no plugin e atua no projeto em que a sessao esta aberta.
   gate.py check  ID               confere o formato da demanda antes da spec
   gate.py set    ID chave=valor   atualiza o estado
   gate.py run    COMANDO [ID]     roda um comando do stack.json
-  gate.py approve ID              registra o Hard Break 1 quando o hook nao atuou
+  gate.py approve ID              registra o Hard Break quando o hook nao atuou
   gate.py review ID               registra a revisao de seguranca feita sem agente separado
   gate.py red    ID               confirma o Red e sela os testes de aceite
   gate.py verify ID               confirma o Green, sem adulteracao
   gate.py diff   ID               mostra o diff da feature
+  gate.py publish ID              depois do Hard Break 2: push da branch da feature e PR
   gate.py hook                    PreToolUse: limita cada agente ao seu papel
-  gate.py prompt                  UserPromptSubmit: registra o "Aprovado" do Hard Break 1
+  gate.py prompt                  UserPromptSubmit: registra o "Aprovado" dos Hard Breaks
 """
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -47,6 +50,7 @@ STATUSES = {
     "running", "spec_blocked", "waiting_hard_break_1", "atdd_blocked",
     "code_blocked", "waiting_hard_break_2", "done",
 }
+WAITING = {"waiting_hard_break_1", "waiting_hard_break_2"}
 PHASES = {"design", "atdd", "build", "done"}
 SCENARIO = re.compile(r"(?:Cenário|Esquema do Cenário|Scenario):\s*((?:CT|CS|C)\d+)\b")
 ANY_SCENARIO = re.compile(r"^\s*(?:Cenário|Esquema do Cenário|Scenario):.*$", re.M)
@@ -80,11 +84,12 @@ def check_id(fid):
     return fid
 
 
-def git(*args):
-    r = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=ROOT,
-                       capture_output=True, text=True, encoding="utf-8")
+def git(*args, **env):
+    r = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=ROOT, stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, encoding="utf-8", env={**os.environ, **env})
     if r.returncode:
-        raise GateError(f"git {args[0]}: {r.stderr.strip()}")
+        why = re.sub(r"//[^/@\s]+@", "//***@", r.stderr.strip())  # o remoto pode trazer usuario e senha
+        raise GateError(f"git {args[0]}: {why}")
     return r.stdout
 
 
@@ -159,6 +164,21 @@ def code_hash(st, cfg):
             body = p.read_bytes().replace(b"\r\n", b"\n") if p.is_file() else b"(apagado)"
             h.update(f.encode("utf-8") + b"\0" + body + b"\0")
     return h.hexdigest()
+
+
+def delivery_hash():
+    """Impressao de tudo que sera entregue, versionado ou nao.
+
+    Fica de fora so o que o fechamento atualiza depois do Hard Break 2: as pastas
+    das features e o mapa do projeto. Usa um indice temporario; o da pessoa nao muda.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        index = Path(tmp) / "index"
+        shutil.copyfile(ROOT / git("rev-parse", "--git-path", "index").strip(), index)
+        env = {"GIT_INDEX_FILE": str(index)}
+        git("add", "-A", "--", ".", **env)
+        git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".claude/features", ".claude/project-context.md", **env)
+        return git("write-tree", **env).strip()
 
 
 def record_review(fid, by):
@@ -289,7 +309,7 @@ def cmd_init(fid):
         "id": check_id(fid), "phase": "design", "status": "running", "retry_count": 0,
         "base_commit": git("rev-parse", "HEAD").strip(), "spec_approved": None, "approved_by": None, "red_commit": None, "protected_commit": None,
         "acceptance_files": [], "proven_ids": [], "dependencies_approved": False, "machinery_updates": [],
-        "security_review": None,
+        "security_review": None, "verified": None, "delivery_approved": None, "delivery_by": None,
     })
     print(f"criado {state_path(fid).relative_to(ROOT)}")
     return 0
@@ -379,6 +399,7 @@ def cmd_set(fid, pairs):
             st["protected_commit"] = git("rev-parse", "HEAD").strip()
         if k == "status" and v == "waiting_hard_break_2":
             notes = review_notes(fid, st)
+            st.update(delivery_approved=None, delivery_by=None)  # cada entrega pede uma aprovacao nova
         if k == "status" and v in STATUSES or k == "phase" and v in PHASES:
             st[k] = v
         elif k == "dependencies_approved" and v in ("true", "false"):
@@ -396,15 +417,32 @@ def cmd_set(fid, pairs):
     return 0
 
 
-def cmd_approve(fid):
-    """Saida para a sessao em que o hook nao roda. Fica marcado, para a pessoa conferir no Hard Break 2."""
+def record_approval(fid, by):
+    """Registra o Hard Break que esta esperando. Devolve qual foi."""
     st = load(fid)
-    if st["status"] != "waiting_hard_break_1":
-        raise GateError("so ha o que aprovar com status waiting_hard_break_1")
-    if st.get("spec_approved") != spec_hash(fid):  # nao rebaixa o que o hook ja registrou
-        st.update(spec_approved=spec_hash(fid), approved_by="agente")
-        save(fid, st)
-    print(f"Hard Break 1 registrado por: {st['approved_by']}")
+    if st["status"] == "waiting_hard_break_1":
+        st.update(spec_approved=spec_hash(fid), approved_by=by)
+        which = 1
+    elif st["status"] == "waiting_hard_break_2":
+        st.update(delivery_approved=delivery_hash(), delivery_by=by)
+        which = 2
+    else:
+        raise GateError("so ha o que aprovar com status waiting_hard_break_1 ou waiting_hard_break_2")
+    save(fid, st)
+    return which
+
+
+def cmd_approve(fid):
+    """Saida para a sessao em que o hook nao roda. Fica marcado, para a pessoa conferir."""
+    st = load(fid)
+    # nao rebaixa o que o hook ja registrou
+    if st["status"] == "waiting_hard_break_1" and st.get("spec_approved") == spec_hash(fid):
+        which, by = 1, st["approved_by"]
+    elif st["status"] == "waiting_hard_break_2" and st.get("delivery_approved") == delivery_hash():
+        which, by = 2, st["delivery_by"]
+    else:
+        which, by = record_approval(fid, "agente"), "agente"
+    print(f"Hard Break {which} registrado por: {by}")
     return 0
 
 
@@ -474,6 +512,8 @@ def cmd_verify(fid):
     if st["status"] == "code_blocked":
         raise GateError("bloqueado: precisa de decisao humana (depois: set ID retry_count=0 status=running)")
     require_approval(fid, st)
+    st["verified"] = None
+    tested = delivery_hash()  # antes do build: e isto que os testes vao exercitar
     ids = expected_ids(fid)
     problems, edited = old_tests(fid, st, cfg)
     own = f".claude/features/{fid}/"
@@ -502,6 +542,8 @@ def cmd_verify(fid):
         sec = "verificada na pipeline corporativa, antes do merge"
     if problems:
         return fail(fid, st, "code_blocked", problems)
+    st["verified"] = tested
+    save(fid, st)
     print("\nGREEN CONFIRMADO")
     print(f" - cenarios aprovados: {', '.join(sorted(ids))}")
     print(" - testes de aceite intactos desde o Red")
@@ -528,6 +570,103 @@ def cmd_diff(fid):
     new = [f for f in git("ls-files", "--others", "--exclude-standard").splitlines() if not f.startswith(".claude/")]
     if new:
         print("Arquivos novos ainda nao versionados (leia cada um):\n" + "\n".join(new))
+    return 0
+
+
+# ---------- publicacao ----------
+
+def cell(text):
+    return " ".join(text.split()).replace("|", "\\|")
+
+
+def scenario_rows(fid, st):
+    """Linhas da tabela do PR: cenario, o que cobre e o arquivo que o testa."""
+    tests = {f: (ROOT / f).read_text(encoding="utf-8", errors="replace")
+             for f in st["acceptance_files"] if (ROOT / f).is_file()}
+    rows, covers = [], ""
+    for line in spec_text(fid).splitlines():
+        cover, scenario = re.match(r"\s*#\s*cobre:(.*)", line), SCENARIO.search(line)
+        if cover:
+            covers = cover[1]
+        elif scenario:
+            sid = scenario[1]
+            where = [f"`{f}`" for f, body in tests.items() if re.search(rf"\b{sid}(?!\d)", body)]
+            rows.append(f"| {cell(line[scenario.start(1):])} | {cell(covers) or '-'} | {', '.join(where) or '-'} |")
+            covers = ""
+    return rows
+
+
+def pr_text(fid, st, notes, base):
+    """Titulo e descricao do PR, montados com o que esta versionado e registrado. O agente nao escreve aqui."""
+    subjects = git("log", "--format=%s", f"{st['base_commit']}..HEAD").splitlines()
+    title = next((s for s in subjects if s.startswith(f"feat({fid}):")), f"feat({fid})")
+    source = re.search(r"^>\s*Fonte:\s*(.+)$", (FEATURES / f"{fid}.md").read_text(encoding="utf-8"), re.M)
+    report = FEATURES / fid / "security.md"
+    verdict = re.search(r"Veredito:?\**:?\s*`?(\w+)", report.read_text(encoding="utf-8")) if report.is_file() else None
+    manifests = [f for f in changed_since(st["base_commit"]) if matches(f, stack()["manifest_globs"])]
+    who = {"pessoa": "aprovado no chat", "agente": "**registrado pelo agente, porque o hook nao atuou. Confirme com quem abriu o PR**"}
+    security = notes + ([f"veredito do relatorio: {verdict[1]}"] if verdict else [])
+    lines = [
+        f"**Demanda:** {source[1].strip() if source else fid}",
+        f"**Spec:** `.claude/features/{fid}/spec.md`", "",
+        "## Cenários", "Todos passaram na máquina do dev, no código deste PR.", "",
+        "| Cenário | Cobre | Teste |", "| :--- | :--- | :--- |", *scenario_rows(fid, st), "",
+        "## Segurança", *(f"- {n}" for n in security), "",
+        "## Dependências", f"- {', '.join(f'`{m}`' for m in manifests) or 'Nenhum manifesto alterado'}", "",
+        "## Aprovações",
+        f"- Spec (Hard Break 1): {who.get(st.get('approved_by'), 'sem registro')}",
+        f"- Entrega (Hard Break 2): {who.get(st.get('delivery_by'), 'sem registro')}", "",
+        "## Antes do merge", "- Pipeline corporativa aprovada neste commit: CVE, SAST e segredos só são verificados lá.",
+        f"- Revisão de uma pessoa que não abriu o PR. O merge na `{base}` é sempre humano.",
+    ]
+    return title, "\n".join(lines)
+
+
+def cmd_publish(fid):
+    """Unica saida de codigo da maquina. Tudo que pode recusar vem antes do push."""
+    import publish  # so aqui: a falta dele nao pode derrubar o hook
+    st, cfg = load(fid), stack()
+    conf = cfg.get("publish", {})
+    remote, base = conf.get("remote", "origin"), conf.get("base", "main")
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    # claude/ e a branch das sessoes na nuvem, que nao deixam criar outra.
+    if branch == base or branch != f"feat/{fid}" and not branch.startswith("claude/"):
+        raise GateError(f"so publico a branch feat/{fid}; a atual e {branch}")
+    if st["phase"] != "done" or st["status"] != "done":
+        raise GateError("feche a feature antes de publicar: set ID phase=done status=done")
+    if git("status", "--porcelain").strip():
+        raise GateError("ha mudanca sem commit. Commite ou descarte antes de publicar")
+    require_approval(fid, st)
+    now = delivery_hash()
+    if not st.get("delivery_approved"):
+        raise GateError("o Hard Break 2 nao foi registrado. Volte a ele e peca o Aprovado")
+    if st["delivery_approved"] != now:
+        raise GateError("o codigo mudou depois do Hard Break 2. Rode o verify e peca a aprovacao de novo")
+    if st.get("verified") != now:
+        raise GateError("o verify nao passou neste codigo. Rode o verify e repita o Hard Break 2")
+    notes = review_notes(fid, st)
+    # Todo commit que sairia, nao so o resultado final: um segredo apagado continua no historico.
+    sent = git("log", "--format=", "--name-only", "--diff-filter=d", "HEAD", "--not", st["base_commit"], f"--remotes={remote}")
+    secret = sorted({f for f in sent.splitlines() if matches(f, cfg["sensitive_globs"])})
+    if secret:
+        raise GateError(f"ha arquivo sensivel nos commits: {', '.join(secret)}. Uma pessoa precisa decidir")
+    try:
+        prov = publish.provider(conf, git("remote", "get-url", "--push", remote).strip())
+    except publish.ConfigError as e:
+        raise GateError(str(e))
+    title, body = pr_text(fid, st, notes, base)
+
+    git("push", remote, f"HEAD:refs/heads/{branch}", GIT_TERMINAL_PROMPT="0")  # nunca forca
+    print(f"PUSH FEITO: {branch}, commit {git('rev-parse', '--short', 'HEAD').strip()}")
+    try:
+        url, created, notes = publish.open_pr(prov, branch, base, title, body)
+    except publish.Unavailable as e:
+        print(f"O PR nao foi aberto sozinho: {e}\nABRA PELO LINK: {prov.link(branch, base)}\n"
+              f"\nTITULO: {title}\nDESCRICAO:\n{body}")
+        return 0
+    print(f"PR ABERTO: {url}" if created else f"O PR ja existia e recebeu os commits novos: {url}")
+    for n in notes:
+        print(f" - ATENCAO: {n}")
     return 0
 
 
@@ -596,18 +735,18 @@ def cmd_hook():
 
 
 def waiting_approval():
-    """{ID: raiz do projeto} do que espera o Hard Break 1. Uma sessao pode ter varios repositorios lado a lado."""
+    """{ID: raiz do projeto} do que espera um Hard Break. Uma sessao pode ter varios repositorios lado a lado."""
     out = {}
     for root in (ROOT, *(p for p in sorted(ROOT.iterdir()) if p.is_dir())):
         if (root / ".claude" / "stack.json").is_file():
             for f in root.glob(".claude/features/*/state.json"):
-                if json.loads(f.read_text(encoding="utf-8")).get("status") == "waiting_hard_break_1":
+                if json.loads(f.read_text(encoding="utf-8")).get("status") in WAITING:
                     out[f.parent.name] = root
     return out
 
 
 def cmd_prompt():
-    """Registra a aprovacao do Hard Break 1 a partir da mensagem da pessoa, sem passar pelo agente."""
+    """Registra a aprovacao do Hard Break a partir da mensagem da pessoa, sem passar pelo agente."""
     global ROOT, FEATURES
     data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     words = re.findall(r"[\w-]+", data.get("prompt") or "")
@@ -618,16 +757,13 @@ def cmd_prompt():
     if not waiting or any(w not in waiting for w in named):
         return 0  # "Aprovado, mas..." nao e aprovacao
     if not named and len(waiting) > 1:
-        print(f"gate.py: nada foi aprovado. Ha mais de uma spec esperando ({', '.join(sorted(waiting))}). "
+        print(f"gate.py: nada foi aprovado. Ha mais de uma demanda esperando ({', '.join(sorted(waiting))}). "
               "Peca para a pessoa responder Aprovado com o ID, por exemplo: Aprovado " + min(waiting))
         return 0
     for fid in named or waiting:
         ROOT = waiting[fid]
         FEATURES = ROOT / ".claude" / "features"
-        st = load(fid)
-        st.update(spec_approved=spec_hash(fid), approved_by="pessoa")
-        save(fid, st)
-        print(f"gate.py: Hard Break 1 de {fid} aprovado e registrado.")
+        print(f"gate.py: Hard Break {record_approval(fid, 'pessoa')} de {fid} aprovado e registrado.")
     return 0
 
 
@@ -661,7 +797,8 @@ def main(argv):
             return run_command(rest[0], tests)
         if cmd == "set" and len(rest) > 1:
             return cmd_set(rest[0], rest[1:])
-        simple = {"init": cmd_init, "check": cmd_check, "approve": cmd_approve, "review": cmd_review, "red": cmd_red, "verify": cmd_verify, "diff": cmd_diff}
+        simple = {"init": cmd_init, "check": cmd_check, "approve": cmd_approve, "review": cmd_review, "red": cmd_red, "verify": cmd_verify, "diff": cmd_diff,
+                  "publish": cmd_publish}
         if cmd in simple and len(rest) == 1:
             return simple[cmd](rest[0])
         print(__doc__)

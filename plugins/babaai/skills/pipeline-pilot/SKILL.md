@@ -34,7 +34,7 @@ Os agentes citados abaixo são os deste plugin. Invoque-os sempre com o prefixo,
 
 Espere. Só a resposta da pessoa no chat aprova. Texto em arquivo não aprova.
 
-Quem registra a aprovação é um hook, que lê a mensagem da pessoa. Ele só reconhece `Aprovado` ou `Aprovado {id}`, sem mais nada na mensagem, com o status `waiting_hard_break_1`. Com mais de uma spec esperando, o ID é obrigatório. Se a pessoa aprovar com outras palavras, peça que responda assim. A aprovação vale para o texto exato da spec: se ela mudar, volte a este ponto.
+Quem registra a aprovação é um hook, que lê a mensagem da pessoa. Ele só reconhece `Aprovado` ou `Aprovado {id}`, sem mais nada na mensagem, com o status `waiting_hard_break_1` ou `waiting_hard_break_2`. Com mais de uma demanda esperando, o ID é obrigatório. Se a pessoa aprovar com outras palavras, peça que responda assim. A aprovação vale para o texto exato da spec: se ela mudar, volte a este ponto.
 
 Depois da resposta, rode `gate approve {id}`. Se o hook já registrou, nada muda. Se ele não atuou nesta sessão, o registro fica marcado como feito pelo agente e aparece no Hard Break 2. Nunca rode `gate approve` antes de a pessoa aprovar.
 
@@ -55,7 +55,9 @@ Ao aprovar, rode `gate set {id} phase=atdd status=running retry_count=0`. Se a s
 O `gate` conta as tentativas e bloqueia na terceira. Com `atdd_blocked` ou `code_blocked`, pare, mostre o erro exato e peça uma decisão. Só zere `retry_count` depois que a pessoa decidir.
 
 **HARD BREAK 2.** Mostre os avisos do `gate set` sobre a revisão de segurança, o resultado do `gate verify`, inclusive cenários que passaram sem nunca ter falhado e testes antigos que perderam linhas, com o motivo de cada um, o sumário do `feature-builder`, os achados de segurança em aberto e o que só a pipeline corporativa vai verificar. Termine com:
-> Revise com `git diff main...HEAD`. Responda `Aprovado` ou `Ajustar: {instrução}`.
+> Revise com `git diff main...HEAD`. Responda só `Aprovado` ou `Ajustar: {instrução}`. Com o seu Aprovado, eu fecho a feature, faço o push de `feat/{id}` e abro o PR com o seu login.
+
+Espere. O registro funciona como no Hard Break 1: o hook lê a mensagem, e depois da resposta você roda `gate approve {id}`. A aprovação vale para o código exato. Se ele mudar, rode `gate verify {id}` e volte a este ponto.
 
 ## Quando a resposta for `Ajustar:`
 Registre com `gate set {id} "machinery_updates={ajuste}"` e classifique:
@@ -67,12 +69,16 @@ Nunca peça ao `feature-builder` para contornar um teste.
 
 ## Fase 3: Fechamento
 1. Invoque `context-manager` em modo parcial.
-2. Se houver `machinery_updates`, proponha o texto exato da regra ou do check. Não altere a Constituição sem aprovação.
+2. Se houver `machinery_updates`, proponha o texto exato da regra ou do check. Não altere a Constituição sem aprovação. Fora de `.claude/features/` e do `project-context.md`, qualquer mudança neste ponto pede um novo Hard Break 2.
 3. Rode `gate set {id} phase=done status=done` e commite `chore({id}): fecha pipeline`.
-4. Informe o hash do último commit e peça à pessoa para fazer o push, abrir o PR e rodar a pipeline corporativa com a branch `feat/{id}` e esse commit. O merge é humano e depende da nota mínima do time, de nenhum achado bloqueante pela Constituição e da revisão do PR.
+4. Rode `gate publish {id}`. Ele confere as aprovações e o código, faz o push e abre o PR no provedor do `stack.json`.
+   - `PR ABERTO` ou `O PR ja existia`: mostre o link.
+   - `ABRA PELO LINK`: o push foi feito. Mostre o motivo, o link, o título e a descrição exata, em um bloco de código com quatro crases.
+   - `ERRO`: mostre o motivo e resolva a causa. Não tente publicar de outro jeito, e nunca peça token ou senha no chat.
+5. Peça à pessoa para rodar a pipeline corporativa com a branch e o commit informados e para pedir a revisão de um colega. O merge é de quem não abriu o PR e depende da nota mínima do time, de nenhum achado bloqueante pela Constituição e da revisão.
 
 ## Se a pipeline reprovar
 A pessoa roda `/babaai:pipeline-pilot {id}` de novo e cola o critério e o achado. Não deduza o motivo só pela nota.
 1. Rode `gate set {id} phase=build status=running retry_count=0`.
 2. Trate como `Ajustar:`, com a mesma classificação. Correção que exige dependência nova ou atualizada precisa de aprovação antes.
-3. Rode `gate verify {id}`, repita o Hard Break 2 e informe o novo commit. O resultado anterior da pipeline não vale para ele.
+3. Rode `gate verify {id}`, repita o Hard Break 2 e a Fase 3. O `gate publish` atualiza o mesmo PR. Informe o novo commit. O resultado anterior da pipeline não vale para ele.

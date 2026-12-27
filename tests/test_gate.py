@@ -157,7 +157,7 @@ class GateTest(unittest.TestCase):
         self.write(".claude/features/f2/spec.md", DEMAND)
         for f in ("f1", "f2"):
             self.gate("set", f, "status=waiting_hard_break_1")
-        self.assertIn("mais de uma spec", self.say("Aprovado")[1])
+        self.assertIn("mais de uma demanda", self.say("Aprovado")[1])
         self.assertIsNone(self.state()["spec_approved"])
         self.say("Aprovado f9")
         self.assertIsNone(self.state()["spec_approved"])
