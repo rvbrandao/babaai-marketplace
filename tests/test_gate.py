@@ -148,10 +148,30 @@ class GateTest(unittest.TestCase):
         self.say("Aprovado")
         self.assertIsNone(self.state()["spec_approved"])
         self.gate("set", "f1", "status=waiting_hard_break_1")
-        self.git("switch", "-qc", "outra")
+        self.git("switch", "-qc", "claude/project-thread-x1")
         self.say("Aprovado")
-        self.git("switch", "-q", "feat/f1")
+        self.assertIsNotNone(self.state()["spec_approved"], "a branch nao pode importar: na nuvem ela nao e feat/ID")
+
+    def test_varias_specs_esperando_exigem_o_id(self):
+        self.gate("init", "f2")
+        self.write(".claude/features/f2/spec.md", DEMAND)
+        for f in ("f1", "f2"):
+            self.gate("set", f, "status=waiting_hard_break_1")
+        self.assertIn("mais de uma spec", self.say("Aprovado")[1])
         self.assertIsNone(self.state()["spec_approved"])
+        self.say("Aprovado f9")
+        self.assertIsNone(self.state()["spec_approved"])
+        self.assertIn("f2 aprovado", self.say("Aprovado f2")[1])
+        self.assertIsNone(self.state()["spec_approved"])
+        self.assertIn("f1 aprovado", self.say("Aprovado f1 e f2")[1])
+
+    def test_sessao_com_repositorios_lado_a_lado(self):
+        self.gate("set", "f1", "status=waiting_hard_break_1")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pai:
+            self.root = self.root.rename(Path(pai) / "nexus")
+            self.env["CLAUDE_PROJECT_DIR"] = pai
+            self.assertIn("f1 aprovado", self.say("Aprovado")[1])
+            self.assertIsNotNone(self.state()["spec_approved"])
 
     def test_set_nao_aprova_a_spec(self):
         self.assertRefused(self.gate("set", "f1", "spec_approved=abc"), "valor nao permitido")
@@ -205,11 +225,13 @@ class GateTest(unittest.TestCase):
         (self.root / UNIT).unlink()
         self.assertRefused(self.run_with("verify", C1="passed", C2="passed"), "teste existente apagado")
 
-    def test_verify_recusa_teste_antigo_reduzido_mesmo_commitado(self):
+    def test_verify_lista_teste_antigo_que_perdeu_linhas(self):
         self.red_ok()
         self.write(UNIT, "um\n")
         self.commit()
-        self.assertRefused(self.run_with("verify", C1="passed", C2="passed"), "alteradas ou removidas")
+        code, out = self.run_with("verify", C1="passed", C2="passed")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"{UNIT} (-1)", out)
 
     def test_verify_recusa_teste_antigo_desligado(self):
         self.red_ok()
@@ -222,16 +244,16 @@ class GateTest(unittest.TestCase):
         code, out = self.run_with("verify", C1="passed", C2="passed")
         self.assertEqual(code, 0, out)
 
-    def test_red_recusa_aceite_de_outra_feature_enfraquecido(self):
-        self.write(OLD_IT, "um\n")
+    def test_red_recusa_aceite_de_outra_feature_apagado(self):
+        (self.root / OLD_IT).unlink()
         self.commit()
         self.approve()
         self.assertRefused(self.run_with("red", C1="failure", C2="failure"), OLD_IT)
 
-    def test_alteracao_prevista_na_spec_e_aceita_sem_novo_red(self):
+    def test_retirada_prevista_na_spec_e_aceita_sem_novo_red(self):
         self.red_ok()
-        self.write(UNIT, "um\n")
-        self.write(SPEC, DEMAND + f"- Teste existente alterado: `{UNIT}` (regra mudou)\n")
+        (self.root / UNIT).unlink()
+        self.write(SPEC, DEMAND + f"- Teste existente retirado: `{UNIT}` (regra mudou)\n")
         self.approve()
         code, out = self.run_with("verify", C1="passed", C2="passed")
         self.assertEqual(code, 0, out)

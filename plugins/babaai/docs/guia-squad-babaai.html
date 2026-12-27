@@ -123,16 +123,17 @@ footer{padding:2rem 0 3rem;color:var(--muted);font-size:.95rem}
         <li>O contrato faz sentido para quem vai consumir?</li>
         <li>Está claro quem pode acessar e o que acontece com quem não pode?</li>
         <li>Há dependência nova? Ela é mesmo necessária?</li>
-        <li>Algum teste que já existia vai mudar? O motivo convence?</li>
+        <li>Algum teste que já existia vai ser retirado? O motivo convence?</li>
         <li>Sobrou alguma dúvida na seção 5?</li>
       </ul>
-      <p>Para aprovar, responda só <code>Aprovado</code>, sem mais nada na mensagem. É assim que a trava reconhece a sua decisão.</p>
+      <p>Para aprovar, responda só <code>Aprovado</code>, sem mais nada na mensagem. Com mais de uma spec esperando, inclua o ID: <code>Aprovado feature-0042</code>. É assim que a trava reconhece a sua decisão.</p>
     </div>
     <div class="card">
       <h3>Hard Break 2: a entrega</h3>
       <ul class="list">
         <li>O código está simples e no padrão do projeto?</li>
         <li>Cada teste prova o que o cenário promete?</li>
+        <li>Algum teste antigo perdeu linhas? A mudança foi pedida pela spec?</li>
         <li>Há algo fora do escopo aprovado?</li>
         <li>Os controles de segurança da spec estão no código?</li>
         <li>Existe achado de segurança em aberto?</li>
@@ -687,7 +688,7 @@ Se a entrada era uma página existente, inclua também a lista de mudanças.</co
   <details><summary>Posso alterar o código à mão?</summary><p>Pode. Avise no chat e peça para verificar de novo antes do Hard Break 2. Só não altere os testes de aceite depois do Red: a verificação reprova. Se o teste estiver errado, use <code>Ajustar:</code></p></details>
   <details><summary>Quem é responsável pelo código?</summary><p>Quem aprova. A BabaAI escreve e verifica, mas a aprovação, o PR e o merge são de pessoas.</p></details>
   <details><summary>A BabaAI faz push ou merge?</summary><p>Não. Ela cria a branch e os commits na sua máquina. Push, PR, pipeline e merge são seus.</p></details>
-  <details><summary>O que ela não pode fazer?</summary><ul class="list"><li>Alterar os testes de aceite para fazer o código passar</li><li>Apagar, enfraquecer ou desligar um teste que já existia, sem aprovação no Hard Break 1</li><li>Começar os testes ou o código sem a spec aprovada</li><li>Editar arquivos sensíveis, como <code>.env</code> e chaves</li><li>Adicionar dependência sem aprovação no Hard Break 1</li><li>Inventar regra de negócio</li></ul></details>
+  <details><summary>O que ela não pode fazer?</summary><ul class="list"><li>Alterar os testes de aceite para fazer o código passar</li><li>Apagar ou desligar um teste que já existia, sem aprovação no Hard Break 1</li><li>Começar os testes ou o código sem a spec aprovada</li><li>Editar arquivos sensíveis, como <code>.env</code> e chaves</li><li>Adicionar dependência sem aprovação no Hard Break 1</li><li>Inventar regra de negócio</li></ul></details>
   <details><summary>Que dados não posso colar no chat?</summary><p>Senha, token, CPF, CNPJ ou qualquer dado real de cliente. Vale também para a demanda, os testes e os exemplos. Use sempre dados fictícios.</p></details>
   <details><summary>E as CVEs?</summary><p>São verificadas pela pipeline corporativa, antes do merge. Olhe o achado, não só o score: uma nota alta não compensa uma vulnerabilidade grave. O plugin do IntelliJ continua útil para descobrir antes.</p></details>
   <details><summary>Pedi o mesmo ajuste várias vezes. Tem solução?</summary><p>Tem. Os ajustes ficam registrados, e no fechamento a BabaAI pode propor uma regra nova para a Constituição, o arquivo de regras da squad. A regra só entra se uma pessoa aprovar, por PR no repositório do plugin.</p></details>

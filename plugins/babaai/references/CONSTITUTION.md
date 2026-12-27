@@ -12,7 +12,7 @@ Vale para todos os agentes. Em conflito, esta ordem decide: segurança, regra de
 
 ## Qualidade
 1. Teste de aceite nasce Red e só o `quality-gate` o altera.
-2. Método com lógica tem teste unitário. Teste que já existia só é alterado, apagado ou desligado se a spec aprovada disser qual e por quê.
+2. Método com lógica tem teste unitário. Teste que já existia só é apagado ou desligado se a spec aprovada disser qual e por quê. Se só mudar, aparece no HB2.
 3. Comentário explica o porquê, em pt-BR.
 4. Faça o mínimo que atende à spec. Nada fora do escopo.
 

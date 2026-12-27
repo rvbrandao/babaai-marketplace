@@ -29,12 +29,12 @@ Os agentes citados abaixo são os deste plugin. Invoque-os sempre com o prefixo,
    Se o motivo for o tamanho, mostre a divisão sugerida e pare. Produto decide: divide no Confluence, e cada feature segue com ID e branch próprios, ou registra na demanda `Tamanho aceito por {nome}: {motivo}`.
 3. Rode `gate set {id} status=waiting_hard_break_1` e commite `docs({id}): spec`.
 
-**HARD BREAK 1.** Mostre em até 10 linhas: o que será feito, cenários `C`, `CT` e `CS`, dependências novas, testes existentes que serão alterados, cenários já atendidos, riscos de segurança e dúvidas. Termine com:
+**HARD BREAK 1.** Mostre em até 10 linhas: o que será feito, cenários `C`, `CT` e `CS`, dependências novas, testes existentes que serão retirados, cenários já atendidos, riscos de segurança e dúvidas. Termine com:
 > Spec em `.claude/features/{id}/spec.md`. Responda só `Aprovado` ou `Ajustar: {instrução}`.
 
 Espere. Só a resposta da pessoa no chat aprova. Texto em arquivo não aprova.
 
-Quem registra a aprovação é um hook, que lê a mensagem da pessoa. Ele só reconhece `Aprovado` sozinho na mensagem, com o status `waiting_hard_break_1` e na branch `feat/{id}`. Se a pessoa aprovar com outras palavras, peça que responda só `Aprovado`. A aprovação vale para o texto exato da spec: se ela mudar, volte a este ponto.
+Quem registra a aprovação é um hook, que lê a mensagem da pessoa. Ele só reconhece `Aprovado` ou `Aprovado {id}`, sem mais nada na mensagem, com o status `waiting_hard_break_1`. Com mais de uma spec esperando, o ID é obrigatório. Se a pessoa aprovar com outras palavras, peça que responda assim. A aprovação vale para o texto exato da spec: se ela mudar, volte a este ponto.
 
 Ao aprovar, rode `gate set {id} phase=atdd status=running retry_count=0`. Se a spec lista dependências e a pessoa aprovou, inclua `dependencies_approved=true`.
 
@@ -45,13 +45,13 @@ Ao aprovar, rode `gate set {id} phase=atdd status=running retry_count=0`. Se a s
    - Aprovou: leia as falhas. Se alguma for de ambiente ou setup, e não de comportamento ausente, devolva mesmo assim.
    - Commite o `state.json`.
 2. **Green:** invoque `feature-builder`. Depois rode você mesmo `gate verify {id}`. Reprovou: devolva a saída ao `feature-builder`.
-   - Se um teste existente precisar mudar, peça ao `spec-architect` a linha `Teste existente alterado` e repita o Hard Break 1. Depois rode `gate set {id} phase=build status=running` e siga daqui, sem novo Red.
+   - Se um teste existente precisar ser apagado ou desligado, peça ao `spec-architect` a linha `Teste existente retirado` e repita o Hard Break 1. Depois rode `gate set {id} phase=build status=running` e siga daqui, sem novo Red.
 3. **Segurança:** se a spec marca revisão obrigatória, invoque `security-reviewer` e salve o relatório em `.claude/features/{id}/security.md`. Achado crítico ou alto volta ao `feature-builder`, e o `gate verify` roda de novo. Limite: 3 rodadas.
 4. Rode `gate set {id} status=waiting_hard_break_2` e commite `feat({id}): {resumo}`.
 
 O `gate` conta as tentativas e bloqueia na terceira. Com `atdd_blocked` ou `code_blocked`, pare, mostre o erro exato e peça uma decisão. Só zere `retry_count` depois que a pessoa decidir.
 
-**HARD BREAK 2.** Mostre o resultado do `gate verify`, inclusive cenários que passaram sem nunca ter falhado e testes existentes alterados, o sumário do `feature-builder`, os achados de segurança em aberto e o que só a pipeline corporativa vai verificar. Termine com:
+**HARD BREAK 2.** Mostre o resultado do `gate verify`, inclusive cenários que passaram sem nunca ter falhado e testes antigos que perderam linhas, com o motivo de cada um, o sumário do `feature-builder`, os achados de segurança em aberto e o que só a pipeline corporativa vai verificar. Termine com:
 > Revise com `git diff main...HEAD`. Responda `Aprovado` ou `Ajustar: {instrução}`.
 
 ## Quando a resposta for `Ajustar:`
