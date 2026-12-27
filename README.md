@@ -4,6 +4,10 @@ Plugin do Claude Code com o AISDLC da Squad BabaAI.
 
 Fluxo ATDD com dois Hard Breaks humanos e segurança em todas as fases.
 
+![Desenho do fluxo da BabaAI em 11 passos](plugins/babaai/docs/fluxo-babaai.png)
+
+O mesmo fluxo, em uma linha:
+
 ```
 Confluence -> spec-architect -> [HB1] -> quality-gate (Red) -> feature-builder (Green)
            -> gate verify -> security-reviewer* -> [HB2] -> PR -> pipeline DevSecOps -> merge humano
