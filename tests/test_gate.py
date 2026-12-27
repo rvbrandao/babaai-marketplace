@@ -187,6 +187,19 @@ class GateTest(unittest.TestCase):
         (self.root / ".claude/stack.json").unlink()
         self.assertEqual(self.say("Aprovado"), (0, ""))
 
+    def test_approve_sem_hook_destrava_mas_avisa_no_verify(self):
+        self.assertRefused(self.gate("approve", "f1"), "so ha o que aprovar")
+        self.gate("set", "f1", "status=waiting_hard_break_1")
+        self.gate("approve", "f1")
+        self.assertEqual(self.run_with("red", C1="failure", C2="failure")[0], 0)
+        self.assertIn("registrado pelo agente", self.run_with("verify", C1="passed", C2="passed")[1])
+
+    def test_approve_nao_rebaixa_a_aprovacao_da_pessoa(self):
+        self.gate("set", "f1", "status=waiting_hard_break_1")
+        self.say("Aprovado")
+        self.gate("approve", "f1")
+        self.assertEqual(self.state()["approved_by"], "pessoa")
+
     # ---------- Red ----------
 
     def test_red_recusa_cenario_que_ja_passa(self):
