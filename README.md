@@ -95,6 +95,8 @@ A cada mudança:
 4. Teste com `claude --plugin-dir ./plugins/babaai`.
 5. Abra um PR.
 
+Mudança na BabaAI entra primeiro neste repositório, por PR. Só depois do merge ela vai para o Nexus-Core e o Nexus-Web.
+
 ### Mudou a skill de Produto?
 
 1. Altere `plugins/babaai/skills/babaai-prd-to-feature/SKILL.md` por PR.

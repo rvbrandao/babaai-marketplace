@@ -26,6 +26,8 @@ Vale para todos os agentes. Em conflito, esta ordem decide: segurança, regra de
    - Com exploração ativa conhecida (CISA KEV): bloqueia sempre, sem exceção.
    - CVSS 5,0 ou maior sem correção disponível: só com exceção aprovada por Segurança, registrada na ferramenta oficial, com motivo, responsável e data de expiração.
    - Abaixo de 5,0: vira item no backlog, com prazo.
+   - Falha nova no código (SAST), crítica ou alta: bloqueia.
+   - Segredo versionado, em qualquer ocorrência: bloqueia sempre. Remover do código não basta: a credencial precisa ser trocada.
 6. **Falso positivo** só é suprimido por uma pessoa, na ferramenta oficial, com justificativa. Agente nunca suprime.
 7. Agentes não têm credencial de produção.
 8. **Score não compensa vulnerabilidade.** Achado que a política acima bloqueia impede o merge, mesmo com nota alta na pipeline. Teste feito só para subir cobertura não é aceito.
