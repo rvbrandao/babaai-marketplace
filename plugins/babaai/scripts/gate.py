@@ -10,6 +10,7 @@ O script fica no plugin e atua no projeto em que a sessao esta aberta.
   gate.py set    ID chave=valor   atualiza o estado
   gate.py run    COMANDO [ID]     roda um comando do stack.json
   gate.py approve ID              registra o Hard Break 1 quando o hook nao atuou
+  gate.py review ID               registra a revisao de seguranca feita sem agente separado
   gate.py red    ID               confirma o Red e sela os testes de aceite
   gate.py verify ID               confirma o Green, sem adulteracao
   gate.py diff   ID               mostra o diff da feature
@@ -55,6 +56,10 @@ TEST_ID = re.compile(r"^(CT|CS|C)(\d+)(?!\d)", re.I)
 # Excecoes que so valem escritas na spec, porque a spec e o que a pessoa aprova no Hard Break 1.
 RETIRED_TEST = re.compile(r"^\s*[-*]\s*Teste existente retirado:\s*`([^`\n]+)`", re.M)
 ALREADY_MET = re.compile(r"^\s*[-*]\s*Já atendido:\s*((?:CT|CS|C)\d+)\b", re.M)
+
+# So a dispensa escrita na spec aprovada libera a entrega sem revisao. Sem a linha, vale obrigatoria.
+REVIEW_WAIVED = re.compile(r"Revisão de segurança:?\**:?\s*`?dispensada", re.I)
+REVIEWER = "security-reviewer"
 
 
 class GateError(Exception):
@@ -143,6 +148,41 @@ def old_tests(fid, st, cfg):
         if problem and path not in allowed:
             removed.append(f"teste existente {problem}: {path}")
     return removed, edited
+
+
+def code_hash(st, cfg):
+    """Impressao do codigo de producao alterado pela feature: mostra se ele mudou depois da revisao."""
+    tests, h = cfg.get("test_globs", []) + cfg["acceptance_globs"], hashlib.sha256()
+    for f in changed_since(st["base_commit"]):
+        if matches(f, cfg["builder_globs"]) and not matches(f, tests):
+            p = ROOT / f
+            body = p.read_bytes().replace(b"\r\n", b"\n") if p.is_file() else b"(apagado)"
+            h.update(f.encode("utf-8") + b"\0" + body + b"\0")
+    return h.hexdigest()
+
+
+def record_review(fid, by):
+    st = load(fid)
+    st["security_review"] = {"by": by, "code": code_hash(st, stack())}
+    save(fid, st)
+
+
+def review_notes(fid, st):
+    """Avisos para o Hard Break 2. Recusa a entrega se a revisao obrigatoria nao aconteceu."""
+    if REVIEW_WAIVED.search(spec_text(fid)):
+        return ["revisao de seguranca dispensada pela spec aprovada"]
+    done = st.get("security_review")
+    if not done:
+        raise GateError(f"falta a revisao de seguranca. Invoque o {REVIEWER}. Se esta sessao nao permite agentes, "
+                        f"faca a revisao e rode: review {fid}")
+    if not (FEATURES / fid / "security.md").is_file():
+        raise GateError(f"salve o relatorio da revisao em .claude/features/{fid}/security.md")
+    notes = [f"revisao de seguranca feita por: {done['by']}"]
+    if done["by"] != REVIEWER:
+        notes.append("ATENCAO: a revisao nao foi feita por um agente separado de quem escreveu o codigo")
+    if done["code"] != code_hash(st, stack()):
+        notes.append("ATENCAO: o codigo mudou depois da revisao. Confira o que mudou ou revise de novo")
+    return notes
 
 
 def state_path(fid):
@@ -249,6 +289,7 @@ def cmd_init(fid):
         "id": check_id(fid), "phase": "design", "status": "running", "retry_count": 0,
         "base_commit": git("rev-parse", "HEAD").strip(), "spec_approved": None, "approved_by": None, "red_commit": None, "protected_commit": None,
         "acceptance_files": [], "proven_ids": [], "dependencies_approved": False, "machinery_updates": [],
+        "security_review": None,
     })
     print(f"criado {state_path(fid).relative_to(ROOT)}")
     return 0
@@ -328,7 +369,7 @@ def cmd_check(fid):
 
 
 def cmd_set(fid, pairs):
-    st = load(fid)
+    st, notes = load(fid), []
     for pair in pairs:
         k, _, v = pair.partition("=")
         if k == "phase" and v == "build" and st["phase"] == "done":
@@ -336,6 +377,8 @@ def cmd_set(fid, pairs):
             if git("status", "--porcelain", "--", ".claude", f":(exclude).claude/features/{fid}").strip():
                 raise GateError("commite ou descarte as mudancas em .claude/ antes de retomar")
             st["protected_commit"] = git("rev-parse", "HEAD").strip()
+        if k == "status" and v == "waiting_hard_break_2":
+            notes = review_notes(fid, st)
         if k == "status" and v in STATUSES or k == "phase" and v in PHASES:
             st[k] = v
         elif k == "dependencies_approved" and v in ("true", "false"):
@@ -348,6 +391,8 @@ def cmd_set(fid, pairs):
             raise GateError(f"valor nao permitido: {pair}")
     save(fid, st)
     print(json.dumps(st, indent=2, ensure_ascii=False))
+    for n in notes:
+        print(f" - {n}")
     return 0
 
 
@@ -360,6 +405,16 @@ def cmd_approve(fid):
         st.update(spec_approved=spec_hash(fid), approved_by="agente")
         save(fid, st)
     print(f"Hard Break 1 registrado por: {st['approved_by']}")
+    return 0
+
+
+def cmd_review(fid):
+    """Saida para a sessao que nao permite agentes. Nao rebaixa a revisao que o hook registrou."""
+    st = load(fid)
+    done = st.get("security_review") or {}
+    if done.get("by") != REVIEWER or done["code"] != code_hash(st, stack()):
+        record_review(fid, "mesma sessao")
+    print(f"revisao de seguranca registrada por: {load(fid)['security_review']['by']}")
     return 0
 
 
@@ -510,6 +565,9 @@ def cmd_hook():
         # Sem shell livre: um redirecionamento contornaria a trava de edicao.
         verb = runs.get(role)
         if verb and is_gate_call(args.get("command", ""), verb):
+            if role == REVIEWER:
+                # Ler o diff e o primeiro passo da revisao. So o hook sabe que quem leu foi o agente separado.
+                record_review(args["command"].split()[-1].strip("\"'"), REVIEWER)
             # Substitui a permissao do settings.json: o caminho do plugin muda a cada versao.
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "allow",
@@ -603,7 +661,7 @@ def main(argv):
             return run_command(rest[0], tests)
         if cmd == "set" and len(rest) > 1:
             return cmd_set(rest[0], rest[1:])
-        simple = {"init": cmd_init, "check": cmd_check, "approve": cmd_approve, "red": cmd_red, "verify": cmd_verify, "diff": cmd_diff}
+        simple = {"init": cmd_init, "check": cmd_check, "approve": cmd_approve, "review": cmd_review, "red": cmd_red, "verify": cmd_verify, "diff": cmd_diff}
         if cmd in simple and len(rest) == 1:
             return simple[cmd](rest[0])
         print(__doc__)

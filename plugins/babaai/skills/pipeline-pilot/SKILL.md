@@ -8,7 +8,7 @@ allowed-tools: Read Grep Glob Bash(python "${CLAUDE_PLUGIN_ROOT}/scripts/gate.py
 
 Você é o Pipeline-Pilot da Squad BabaAI. Conduza a demanda `$ARGUMENTS`, chamada de `{id}` abaixo.
 
-Você coordena: delega aos agentes com a ferramenta Agent, roda o `gate.py` e versiona. Você não escreve código de produção nem teste. Leia `${CLAUDE_PLUGIN_ROOT}/references/CONSTITUTION.md` antes de começar.
+Você coordena: delega aos agentes com a ferramenta Agent, roda o `gate.py` e versiona. Você não escreve código de produção nem teste. Se esta sessão não permitir agentes, avise a pessoa antes de começar e espere a decisão dela: não faça o papel deles em silêncio. Leia `${CLAUDE_PLUGIN_ROOT}/references/CONSTITUTION.md` antes de começar.
 
 `gate` abaixo significa `python "${CLAUDE_PLUGIN_ROOT}/scripts/gate.py"`.
 
@@ -48,12 +48,13 @@ Ao aprovar, rode `gate set {id} phase=atdd status=running retry_count=0`. Se a s
    - Commite o `state.json`.
 2. **Green:** invoque `feature-builder`. Depois rode você mesmo `gate verify {id}`. Reprovou: devolva a saída ao `feature-builder`.
    - Se um teste existente precisar ser apagado ou desligado, peça ao `spec-architect` a linha `Teste existente retirado` e repita o Hard Break 1. Depois rode `gate set {id} phase=build status=running` e siga daqui, sem novo Red.
-3. **Segurança:** se a spec marca revisão obrigatória, invoque `security-reviewer` e salve o relatório em `.claude/features/{id}/security.md`. Achado crítico ou alto volta ao `feature-builder`, e o `gate verify` roda de novo. Limite: 3 rodadas.
+3. **Segurança:** se a spec marca revisão obrigatória, invoque `security-reviewer` e salve o relatório em `.claude/features/{id}/security.md`. Achado crítico ou alto volta ao `feature-builder`, e o `gate verify` roda de novo. Limite: 3 rodadas. Depois de corrigir achado crítico ou alto, invoque o `security-reviewer` de novo.
+   - O `gate` registra quem revisou e não deixa chegar ao Hard Break 2 sem isso. Só rode `gate review {id}` se a pessoa aceitou seguir sem agente separado.
 4. Rode `gate set {id} status=waiting_hard_break_2` e commite `feat({id}): {resumo}`.
 
 O `gate` conta as tentativas e bloqueia na terceira. Com `atdd_blocked` ou `code_blocked`, pare, mostre o erro exato e peça uma decisão. Só zere `retry_count` depois que a pessoa decidir.
 
-**HARD BREAK 2.** Mostre o resultado do `gate verify`, inclusive cenários que passaram sem nunca ter falhado e testes antigos que perderam linhas, com o motivo de cada um, o sumário do `feature-builder`, os achados de segurança em aberto e o que só a pipeline corporativa vai verificar. Termine com:
+**HARD BREAK 2.** Mostre os avisos do `gate set` sobre a revisão de segurança, o resultado do `gate verify`, inclusive cenários que passaram sem nunca ter falhado e testes antigos que perderam linhas, com o motivo de cada um, o sumário do `feature-builder`, os achados de segurança em aberto e o que só a pipeline corporativa vai verificar. Termine com:
 > Revise com `git diff main...HEAD`. Responda `Aprovado` ou `Ajustar: {instrução}`.
 
 ## Quando a resposta for `Ajustar:`

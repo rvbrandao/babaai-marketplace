@@ -168,7 +168,7 @@ class GateTest(unittest.TestCase):
     def test_sessao_com_repositorios_lado_a_lado(self):
         self.gate("set", "f1", "status=waiting_hard_break_1")
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pai:
-            self.root = self.root.rename(Path(pai) / "nexus")
+            self.root = self.root.rename(Path(pai) / "projeto")
             self.env["CLAUDE_PROJECT_DIR"] = pai
             self.assertIn("f1 aprovado", self.say("Aprovado")[1])
             self.assertIsNotNone(self.state()["spec_approved"])
@@ -199,6 +199,72 @@ class GateTest(unittest.TestCase):
         self.say("Aprovado")
         self.gate("approve", "f1")
         self.assertEqual(self.state()["approved_by"], "pessoa")
+
+    # ---------- revisao de seguranca ----------
+
+    def review(self, agent="babaai:security-reviewer", fid="f1"):
+        return self.gate("hook", stdin={"agent_type": agent, "tool_name": "Bash", "tool_input": {
+            "command": f'python "{GATE.as_posix()}" diff {fid}'}})
+
+    def deliver(self):
+        return self.gate("set", "f1", "status=waiting_hard_break_2")
+
+    def report(self):
+        self.write(".claude/features/f1/security.md", "aprovado\n")
+
+    def test_entrega_recusada_sem_revisao(self):
+        self.report()
+        self.assertRefused(self.deliver(), "falta a revisao de seguranca")
+        self.assertEqual(self.state()["status"], "running")
+
+    def test_revisao_do_agente_separado_libera(self):
+        self.assertEqual(self.review()[0], 0)
+        self.assertRefused(self.deliver(), "security.md")
+        self.report()
+        code, out = self.deliver()
+        self.assertEqual(code, 0, out)
+        self.assertIn("feita por: security-reviewer", out)
+        self.assertNotIn("ATENCAO", out)
+
+    def test_outro_agente_nao_registra_revisao(self):
+        self.review(agent="babaai:feature-builder")
+        self.review(agent="security-reviewer")
+        self.gate("diff", "f1")
+        self.assertIsNone(self.state()["security_review"])
+
+    def test_revisao_na_mesma_sessao_destrava_mas_avisa(self):
+        self.report()
+        self.gate("review", "f1")
+        code, out = self.deliver()
+        self.assertEqual(code, 0, out)
+        self.assertIn("ATENCAO: a revisao nao foi feita por um agente separado", out)
+
+    def test_review_nao_rebaixa_a_do_agente(self):
+        self.review()
+        self.gate("review", "f1")
+        self.assertEqual(self.state()["security_review"]["by"], "security-reviewer")
+
+    def test_codigo_alterado_depois_da_revisao_avisa(self):
+        self.write("src/main/A.java", "um\n")
+        self.review()
+        self.report()
+        self.write(NEW_IT, "teste\nmais\n")
+        self.assertNotIn("ATENCAO", self.deliver()[1])
+        self.write("src/main/A.java", "um\r\n")
+        self.assertNotIn("ATENCAO", self.deliver()[1])
+        self.write("src/main/A.java", "dois\n")
+        self.assertIn("o codigo mudou depois da revisao", self.deliver()[1])
+
+    def test_dispensa_so_vale_escrita_na_spec(self):
+        self.write(SPEC, DEMAND + "- **Revisão de segurança:** `obrigatória`, por endpoint. Não pode ser dispensada\n")
+        self.assertRefused(self.deliver(), "falta a revisao")
+        self.write(SPEC, DEMAND + "- **Revisão de segurança:** `dispensada`, só texto\n")
+        code, out = self.deliver()
+        self.assertEqual(code, 0, out)
+        self.assertIn("dispensada pela spec", out)
+
+    def test_revisor_com_id_inexistente_e_bloqueado(self):
+        self.assertEqual(self.review(fid="f9")[0], 2)
 
     # ---------- Red ----------
 
