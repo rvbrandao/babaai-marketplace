@@ -39,7 +39,7 @@ Regras no formato `- **R1:** ...` e um bloco `gherkin` com `# language: pt`. Tod
 Caminhos reais dos arquivos, endpoints ou eventos, exemplos de requisição, resposta e erro, campos obrigatórios e limites. Só dados fictícios. Se a implementação tiver mais de uma parte, liste a ordem em até 5 passos: são as tasks do `feature-builder`, não demandas novas.
 
 Se for o caso, inclua estas linhas, neste formato exato. O `gate.py` só aceita a exceção que estiver aqui:
-- `- Teste existente alterado: `caminho/do/Teste` (motivo)`: a feature muda um comportamento que esse teste já cobre.
+- `- Teste existente retirado: `caminho/do/Teste` (motivo)`: o teste será apagado ou desligado, porque o comportamento deixou de existir ou mudou de arquivo.
 - `- Já atendido: C2 (motivo)`: o sistema já se comporta assim, e o teste vai passar antes da implementação.
 
 ### 4. Segurança

@@ -52,7 +52,7 @@ TITLES = ["1. Objetivo", "2. Escopo", "3. Regras de Negócio", "4. Critérios de
 RULE = re.compile(r"\*\*(R\d+):?\*\*")
 TEST_ID = re.compile(r"^(CT|CS|C)(\d+)(?!\d)", re.I)
 # Excecoes que so valem escritas na spec, porque a spec e o que a pessoa aprova no Hard Break 1.
-CHANGED_TEST = re.compile(r"^\s*[-*]\s*Teste existente alterado:\s*`([^`\n]+)`", re.M)
+RETIRED_TEST = re.compile(r"^\s*[-*]\s*Teste existente retirado:\s*`([^`\n]+)`", re.M)
 ALREADY_MET = re.compile(r"^\s*[-*]\s*Já atendido:\s*((?:CT|CS|C)\d+)\b", re.M)
 
 
@@ -111,32 +111,37 @@ def require_approval(fid, st):
     if st.get("spec_approved") != spec_hash(fid):
         why = "a spec mudou depois da aprovacao" if st.get("spec_approved") else "a spec ainda nao foi aprovada"
         raise GateError(f"{why}. Rode: set {fid} status=waiting_hard_break_1 e peca para a pessoa responder "
-                        "Aprovado no chat, sozinho na mensagem")
+                        f"Aprovado no chat, ou Aprovado {fid}, sem mais nada na mensagem")
 
 
-def weakened_tests(fid, st, cfg):
-    """Teste que ja existia antes da feature e foi apagado, reduzido ou desligado sem constar na spec."""
-    base, out = st["base_commit"], []
+def old_tests(fid, st, cfg):
+    """Testes que ja existiam antes da feature: (retirados sem constar na spec, alterados).
+
+    Apagar ou desligar reprova. Alterar linhas e rotina quando o comportamento
+    evolui, entao so vira aviso para a pessoa conferir no Hard Break 2.
+    """
+    base, removed, edited = st["base_commit"], [], []
     globs = cfg.get("test_globs")
     if not globs:
         globs = cfg["acceptance_globs"]
         print("AVISO: stack.json sem test_globs; so os testes de aceite antigos estao protegidos")
-    allowed = {p.replace("\\", "/") for p in CHANGED_TEST.findall(spec_text(fid))}
+    allowed = {p.replace("\\", "/") for p in RETIRED_TEST.findall(spec_text(fid))}
     existing = {f for f in git("ls-tree", "-r", "--name-only", base).splitlines() if matches(f, globs)}
     for row in git("diff", "--numstat", "--no-renames", base).splitlines():
-        _, removed, path = row.split("\t", 2)
-        if path not in existing or path in allowed:
+        _, minus, path = row.split("\t", 2)
+        if path not in existing:
             continue
         if not (ROOT / path).exists():
-            out.append(f"teste existente apagado: {path}")
-        elif removed != "0":
-            out.append(f"teste existente com linhas alteradas ou removidas: {path}")
+            problem = "apagado"
         else:
             added = [ln[1:] for ln in git("diff", "-U0", base, "--", path).splitlines()
                      if ln.startswith("+") and not ln.startswith("+++")]
-            if any(m in ln for ln in added for m in cfg.get("skip_markers", [])):
-                out.append(f"teste existente desligado: {path}")
-    return out
+            problem = "desligado" if any(m in ln for ln in added for m in cfg.get("skip_markers", [])) else None
+            if minus != "0":
+                edited.append(f"{path} (-{minus})")
+        if problem and path not in allowed:
+            removed.append(f"teste existente {problem}: {path}")
+    return removed, edited
 
 
 def state_path(fid):
@@ -359,9 +364,9 @@ def cmd_red(fid):
         raise GateError("commite os testes de aceite antes de confirmar o Red")
     if not tests:
         return fail(fid, st, "atdd_blocked", ["nenhum teste de aceite novo encontrado"])
-    weak = weakened_tests(fid, st, cfg)
-    if weak:
-        return fail(fid, st, "atdd_blocked", weak)
+    removed, _ = old_tests(fid, st, cfg)
+    if removed:
+        return fail(fid, st, "atdd_blocked", removed)
     if run_command("compile_tests"):
         return fail(fid, st, "atdd_blocked", ["os testes nao compilam: isso nao e um Red valido"])
     start = time.time()
@@ -401,7 +406,8 @@ def cmd_verify(fid):
     if st["status"] == "code_blocked":
         raise GateError("bloqueado: precisa de decisao humana (depois: set ID retry_count=0 status=running)")
     require_approval(fid, st)
-    ids, problems = expected_ids(fid), weakened_tests(fid, st, cfg)
+    ids = expected_ids(fid)
+    problems, edited = old_tests(fid, st, cfg)
     own = f".claude/features/{fid}/"
     for f in changed_since(st["red_commit"]):
         if matches(f, cfg["acceptance_globs"]):
@@ -434,9 +440,13 @@ def cmd_verify(fid):
     unproven = sorted(ids - set(st.get("proven_ids", [])))
     if unproven:
         print(f" - passaram sem nunca ter falhado: {', '.join(unproven)}")
-    declared = CHANGED_TEST.findall(spec_text(fid))
-    if declared:
-        print(f" - testes existentes alterados com aprovacao: {', '.join(declared)}")
+    retired = RETIRED_TEST.findall(spec_text(fid))
+    if retired:
+        print(f" - testes existentes retirados com aprovacao: {', '.join(retired)}")
+    if edited:
+        print(" - testes que ja existiam e perderam linhas (confira no Hard Break 2):")
+        for e in edited:
+            print(f"   {e}")
     print(f" - manifestos alterados: {', '.join(deps) or 'nenhum'}")
     print(f" - seguranca: {sec}")
     return 0
@@ -512,23 +522,39 @@ def cmd_hook():
     return 0
 
 
+def waiting_approval():
+    """{ID: raiz do projeto} do que espera o Hard Break 1. Uma sessao pode ter varios repositorios lado a lado."""
+    out = {}
+    for root in (ROOT, *(p for p in sorted(ROOT.iterdir()) if p.is_dir())):
+        if (root / ".claude" / "stack.json").is_file():
+            for f in root.glob(".claude/features/*/state.json"):
+                if json.loads(f.read_text(encoding="utf-8")).get("status") == "waiting_hard_break_1":
+                    out[f.parent.name] = root
+    return out
+
+
 def cmd_prompt():
     """Registra a aprovacao do Hard Break 1 a partir da mensagem da pessoa, sem passar pelo agente."""
+    global ROOT, FEATURES
     data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    if not re.fullmatch(r"\s*aprovado[.!]?\s*", data.get("prompt") or "", re.I):
+    words = re.findall(r"[\w-]+", data.get("prompt") or "")
+    if not words or words[0].lower() != "aprovado":
         return 0
-    if not (ROOT / ".claude" / "stack.json").is_file():
-        return 0  # projeto que nao usa a BabaAI
-    branch = git("branch", "--show-current").strip()
-    fid = branch.removeprefix("feat/")
-    if fid == branch or not state_path(fid).is_file():
+    waiting = waiting_approval()
+    named = [w for w in words[1:] if w.lower() != "e"]
+    if not waiting or any(w not in waiting for w in named):
+        return 0  # "Aprovado, mas..." nao e aprovacao
+    if not named and len(waiting) > 1:
+        print(f"gate.py: nada foi aprovado. Ha mais de uma spec esperando ({', '.join(sorted(waiting))}). "
+              "Peca para a pessoa responder Aprovado com o ID, por exemplo: Aprovado " + min(waiting))
         return 0
-    st = load(fid)
-    if st["status"] != "waiting_hard_break_1":
-        return 0
-    st["spec_approved"] = spec_hash(fid)
-    save(fid, st)
-    print(f"gate.py: Hard Break 1 de {fid} aprovado e registrado.")
+    for fid in named or waiting:
+        ROOT = waiting[fid]
+        FEATURES = ROOT / ".claude" / "features"
+        st = load(fid)
+        st["spec_approved"] = spec_hash(fid)
+        save(fid, st)
+        print(f"gate.py: Hard Break 1 de {fid} aprovado e registrado.")
     return 0
 
 
