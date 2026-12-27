@@ -10,6 +10,8 @@
   "reports": ["target/failsafe-reports/TEST-*.xml"],
   "acceptance_globs": ["src/test/java/**/acceptance/**", "src/test/resources/acceptance/**"],
   "acceptance_test_globs": ["src/test/java/**/acceptance/**/*IT.java"],
+  "test_globs": ["src/test/**"],
+  "skip_markers": ["@Disabled", "@Ignore"],
   "builder_globs": ["src/**", "pom.xml"],
   "manifest_globs": ["**/pom.xml"],
   "protected_globs": [".claude/**", ".github/**", "Jenkinsfile", "azure-pipelines.yml", "CODEOWNERS", "sonar-project.properties"],
