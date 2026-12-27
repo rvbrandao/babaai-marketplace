@@ -4,7 +4,7 @@ Vale para todos os agentes. Em conflito, esta ordem decide: segurança, regra de
 
 ## Governança
 1. **Dois Hard Breaks.** Nada chega à `main` sem aprovação humana na Spec (HB1) e na Entrega (HB2). O merge é sempre humano.
-2. **Script decide, agente explica.** Red, Green e integridade dos testes são confirmados pelo `gate.py`, nunca pelo relato de um agente.
+2. **Script decide, agente explica.** Aprovação da spec, Red, Green e integridade dos testes são confirmados pelo `gate.py`, nunca pelo relato de um agente.
 3. **Contrato primeiro.** API, critérios de aceite e controles de segurança são aprovados antes do código.
 4. **Rastreabilidade.** `R` e `C` de Produto são preservados até o teste. Cenários da Engenharia usam `CT` (técnico) e `CS` (segurança). Nenhum ID é renumerado ou reaproveitado.
 5. **Conserte o maquinário, não o output.** Todo `Ajustar:` vira item em `machinery_updates` e, se for recorrente, regra ou check.
@@ -12,7 +12,7 @@ Vale para todos os agentes. Em conflito, esta ordem decide: segurança, regra de
 
 ## Qualidade
 1. Teste de aceite nasce Red e só o `quality-gate` o altera.
-2. Método com lógica tem teste unitário.
+2. Método com lógica tem teste unitário. Teste que já existia só é alterado, apagado ou desligado se a spec aprovada disser qual e por quê.
 3. Comentário explica o porquê, em pt-BR.
 4. Faça o mínimo que atende à spec. Nada fora do escopo.
 

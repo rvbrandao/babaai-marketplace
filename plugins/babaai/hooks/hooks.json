@@ -15,6 +15,20 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/gate.py",
+              "prompt"
+            ]
+          }
+        ]
+      }
     ]
   }
 }

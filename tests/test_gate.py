@@ -1,0 +1,249 @@
+"""Testes das travas do gate.py. Rode na raiz: python -m unittest discover -s tests
+
+Cada teste cria um repositorio Git temporario. Um script falso faz o papel do
+Maven: le outcome.txt e escreve o relatorio JUnit.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+GATE = Path(__file__).resolve().parents[1] / "plugins" / "babaai" / "scripts" / "gate.py"
+UNIT = "src/test/java/a/OldTest.java"
+OLD_IT = "src/test/java/a/acceptance/OldIT.java"
+NEW_IT = "src/test/java/a/acceptance/F1IT.java"
+SPEC = ".claude/features/f1/spec.md"
+DEMAND = "- **R1:** x\nCenário: C1 - a\nCenário: C2 - b\n"
+RUNNER = """import pathlib
+x = '<testsuite>'
+for line in pathlib.Path('outcome.txt').read_text().split('\\n'):
+    if line:
+        i, k = line.split()
+        x += f'<testcase classname="a.F1IT" name="{i}_t">' + ('' if k == 'passed' else f'<{k}/>') + '</testcase>'
+pathlib.Path('rep').mkdir(exist_ok=True)
+pathlib.Path('rep/TEST-x.xml').write_text(x + '</testsuite>')
+"""
+
+
+class GateTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.env = {**os.environ, "CLAUDE_PROJECT_DIR": tmp.name, "PYTHONUTF8": "1"}
+        py = f'"{sys.executable}"'
+        self.cfg = {
+            "commands": {"compile_tests": f"{py} --version", "acceptance": f"{py} fake.py {{tests}}",
+                         "all": f"{py} fake.py", "security": ""},
+            "reports": ["rep/TEST-*.xml"],
+            "acceptance_globs": ["src/test/java/**/acceptance/**"],
+            "acceptance_test_globs": ["src/test/java/**/acceptance/**/*IT.java"],
+            "test_globs": ["src/test/**"], "skip_markers": ["@Disabled"],
+            "builder_globs": ["src/**"], "manifest_globs": ["**/pom.xml"],
+            "protected_globs": [".claude/**"], "sensitive_globs": [],
+        }
+        self.git("init", "-q", "-b", "main")
+        for k, v in (("user.email", "t@t"), ("user.name", "t"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+            self.git("config", k, v)
+        self.write(".gitignore", "rep/\noutcome.txt\n")
+        self.write("fake.py", RUNNER)
+        self.write(".claude/stack.json", json.dumps(self.cfg))
+        self.write(UNIT, "um\ndois\n")
+        self.write(OLD_IT, "um\ndois\n")
+        self.commit()
+        self.git("switch", "-qc", "feat/f1")
+        self.gate("init", "f1")
+        self.write(".claude/features/f1.md", DEMAND)
+        self.write(SPEC, DEMAND)
+        self.write(NEW_IT, "teste\n")
+        self.commit()
+
+    # ---------- apoio ----------
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+    def write(self, rel, text):
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(text.encode("utf-8"))
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "x")
+
+    def gate(self, *args, stdin=None):
+        r = subprocess.run([sys.executable, str(GATE), *args], cwd=self.root, env=self.env, encoding="utf-8",
+                           input=json.dumps(stdin) if stdin is not None else None, capture_output=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def state(self):
+        return json.loads((self.root / ".claude/features/f1/state.json").read_text(encoding="utf-8"))
+
+    def say(self, text):
+        return self.gate("prompt", stdin={"hook_event_name": "UserPromptSubmit", "prompt": text})
+
+    def approve(self):
+        self.gate("set", "f1", "status=waiting_hard_break_1")
+        self.say("Aprovado")
+        self.gate("set", "f1", "phase=atdd", "status=running")
+
+    def run_with(self, verb, **outcome):
+        self.write("outcome.txt", "\n".join(f"{k} {v}" for k, v in outcome.items()))
+        return self.gate(verb, "f1")
+
+    def red_ok(self):
+        self.approve()
+        code, out = self.run_with("red", C1="failure", C2="failure")
+        self.assertEqual(code, 0, out)
+
+    def assertRefused(self, result, text):
+        self.assertNotEqual(result[0], 0, result[1])
+        self.assertIn(text, result[1])
+
+    # ---------- fluxo feliz ----------
+
+    def test_fluxo_completo(self):
+        self.red_ok()
+        code, out = self.run_with("verify", C1="passed", C2="passed")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("sem nunca ter falhado", out)
+
+    # ---------- Hard Break 1 ----------
+
+    def test_red_recusa_spec_sem_aprovacao(self):
+        self.gate("set", "f1", "phase=atdd", "status=running")
+        self.assertRefused(self.run_with("red", C1="failure", C2="failure"), "ainda nao foi aprovada")
+        self.assertEqual(self.state()["retry_count"], 0)
+
+    def test_red_e_verify_recusam_spec_alterada_depois_da_aprovacao(self):
+        self.approve()
+        self.write(SPEC, DEMAND + "mudou\n")
+        self.assertRefused(self.run_with("red", C1="failure", C2="failure"), "mudou depois da aprovacao")
+        self.write(SPEC, DEMAND)
+        self.red_ok()
+        self.write(SPEC, DEMAND + "mudou\n")
+        self.assertRefused(self.run_with("verify", C1="passed", C2="passed"), "mudou depois da aprovacao")
+
+    def test_quebra_de_linha_do_windows_nao_invalida_a_aprovacao(self):
+        self.approve()
+        self.write(SPEC, DEMAND.replace("\n", "\r\n"))
+        code, out = self.run_with("red", C1="failure", C2="failure")
+        self.assertEqual(code, 0, out)
+
+    def test_so_aprovado_sozinho_registra(self):
+        self.gate("set", "f1", "status=waiting_hard_break_1")
+        for text in ("Não está aprovado", "Aprovado, mas mude o R1", "Ajustar: x", "diga Aprovado"):
+            self.say(text)
+            self.assertIsNone(self.state()["spec_approved"], text)
+        code, out = self.say(" aprovado.\n")
+        self.assertEqual(code, 0)
+        self.assertIn("registrado", out)
+        self.assertIsNotNone(self.state()["spec_approved"])
+
+    def test_aprovado_fora_do_hard_break_1_nao_registra(self):
+        self.say("Aprovado")
+        self.assertIsNone(self.state()["spec_approved"])
+        self.gate("set", "f1", "status=waiting_hard_break_1")
+        self.git("switch", "-qc", "outra")
+        self.say("Aprovado")
+        self.git("switch", "-q", "feat/f1")
+        self.assertIsNone(self.state()["spec_approved"])
+
+    def test_set_nao_aprova_a_spec(self):
+        self.assertRefused(self.gate("set", "f1", "spec_approved=abc"), "valor nao permitido")
+
+    def test_hook_impede_editar_o_estado(self):
+        path = str(self.root / ".claude/features/f1/state.json")
+        code, out = self.gate("hook", stdin={"tool_name": "Edit", "tool_input": {"file_path": path}})
+        self.assertEqual(code, 2, out)
+
+    def test_prompt_nunca_impede_a_conversa(self):
+        self.write(".claude/features/f1/state.json", "{quebrado")
+        self.assertEqual(self.say("Aprovado")[0], 0)
+        (self.root / ".claude/stack.json").unlink()
+        self.assertEqual(self.say("Aprovado"), (0, ""))
+
+    # ---------- Red ----------
+
+    def test_red_recusa_cenario_que_ja_passa(self):
+        self.approve()
+        self.assertRefused(self.run_with("red", C1="failure", C2="passed"), "C2: ja passa")
+
+    def test_red_recusa_erro_de_execucao(self):
+        self.approve()
+        self.assertRefused(self.run_with("red", C1="failure", C2="error"), "C2: erro de execucao")
+
+    def test_red_aceita_ja_atendido_na_spec(self):
+        self.write(SPEC, DEMAND + "- Já atendido: C2 (existe desde a f0)\n")
+        self.approve()
+        self.assertEqual(self.run_with("red", C1="failure", C2="passed")[0], 0)
+        self.assertIn("sem nunca ter falhado: C2", self.run_with("verify", C1="passed", C2="passed")[1])
+
+    def test_cs_pode_passar_no_red_mas_aparece_no_verify(self):
+        self.write(SPEC, DEMAND + "Cenário: CS1 - negado\n")
+        self.approve()
+        self.assertEqual(self.run_with("red", C1="failure", C2="failure", CS1="passed")[0], 0)
+        self.assertIn("sem nunca ter falhado: CS1", self.run_with("verify", C1="passed", C2="passed", CS1="passed")[1])
+
+    def test_novo_red_depois_de_ajuste_aceita_o_que_ja_foi_provado(self):
+        self.red_ok()
+        self.write(SPEC, DEMAND + "Cenário: CT1 - novo\n")
+        self.write(NEW_IT, "teste\noutro\n")
+        self.commit()
+        self.approve()
+        code, out = self.run_with("red", C1="passed", C2="passed", CT1="failure")
+        self.assertEqual(code, 0, out)
+
+    # ---------- testes que ja existiam ----------
+
+    def test_verify_recusa_teste_antigo_apagado(self):
+        self.red_ok()
+        (self.root / UNIT).unlink()
+        self.assertRefused(self.run_with("verify", C1="passed", C2="passed"), "teste existente apagado")
+
+    def test_verify_recusa_teste_antigo_reduzido_mesmo_commitado(self):
+        self.red_ok()
+        self.write(UNIT, "um\n")
+        self.commit()
+        self.assertRefused(self.run_with("verify", C1="passed", C2="passed"), "alteradas ou removidas")
+
+    def test_verify_recusa_teste_antigo_desligado(self):
+        self.red_ok()
+        self.write(UNIT, "um\n@Disabled\ndois\n")
+        self.assertRefused(self.run_with("verify", C1="passed", C2="passed"), "desligado")
+
+    def test_verify_aceita_caso_novo_em_teste_antigo(self):
+        self.red_ok()
+        self.write(UNIT, "um\ndois\ntres\n")
+        code, out = self.run_with("verify", C1="passed", C2="passed")
+        self.assertEqual(code, 0, out)
+
+    def test_red_recusa_aceite_de_outra_feature_enfraquecido(self):
+        self.write(OLD_IT, "um\n")
+        self.commit()
+        self.approve()
+        self.assertRefused(self.run_with("red", C1="failure", C2="failure"), OLD_IT)
+
+    def test_alteracao_prevista_na_spec_e_aceita_sem_novo_red(self):
+        self.red_ok()
+        self.write(UNIT, "um\n")
+        self.write(SPEC, DEMAND + f"- Teste existente alterado: `{UNIT}` (regra mudou)\n")
+        self.approve()
+        code, out = self.run_with("verify", C1="passed", C2="passed")
+        self.assertEqual(code, 0, out)
+        self.assertIn(UNIT, out)
+
+    def test_stack_antigo_sem_test_globs_avisa(self):
+        del self.cfg["test_globs"]
+        self.write(".claude/stack.json", json.dumps(self.cfg))
+        self.commit()
+        self.approve()
+        self.assertIn("AVISO", self.run_with("red", C1="failure", C2="failure")[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

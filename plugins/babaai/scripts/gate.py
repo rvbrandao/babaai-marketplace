@@ -13,7 +13,9 @@ O script fica no plugin e atua no projeto em que a sessao esta aberta.
   gate.py verify ID               confirma o Green, sem adulteracao
   gate.py diff   ID               mostra o diff da feature
   gate.py hook                    PreToolUse: limita cada agente ao seu papel
+  gate.py prompt                  UserPromptSubmit: registra o "Aprovado" do Hard Break 1
 """
+import hashlib
 import json
 import os
 import re
@@ -49,6 +51,9 @@ ANY_SCENARIO = re.compile(r"^\s*(?:Cenário|Esquema do Cenário|Scenario):.*$", 
 TITLES = ["1. Objetivo", "2. Escopo", "3. Regras de Negócio", "4. Critérios de Aceite", "5. Pendências", "6. Material de apoio"]
 RULE = re.compile(r"\*\*(R\d+):?\*\*")
 TEST_ID = re.compile(r"^(CT|CS|C)(\d+)(?!\d)", re.I)
+# Excecoes que so valem escritas na spec, porque a spec e o que a pessoa aprova no Hard Break 1.
+CHANGED_TEST = re.compile(r"^\s*[-*]\s*Teste existente alterado:\s*`([^`\n]+)`", re.M)
+ALREADY_MET = re.compile(r"^\s*[-*]\s*Já atendido:\s*((?:CT|CS|C)\d+)\b", re.M)
 
 
 class GateError(Exception):
@@ -92,6 +97,48 @@ def changed_since(commit):
     return sorted(set(tracked + new))
 
 
+def spec_text(fid):
+    return (FEATURES / check_id(fid) / "spec.md").read_text(encoding="utf-8")
+
+
+def spec_hash(fid):
+    # read_text normaliza a quebra de linha: CRLF no Windows nao invalida a aprovacao.
+    return hashlib.sha256(spec_text(fid).encode("utf-8")).hexdigest()
+
+
+def require_approval(fid, st):
+    """A spec em disco precisa ser a mesma que a pessoa aprovou."""
+    if st.get("spec_approved") != spec_hash(fid):
+        why = "a spec mudou depois da aprovacao" if st.get("spec_approved") else "a spec ainda nao foi aprovada"
+        raise GateError(f"{why}. Rode: set {fid} status=waiting_hard_break_1 e peca para a pessoa responder "
+                        "Aprovado no chat, sozinho na mensagem")
+
+
+def weakened_tests(fid, st, cfg):
+    """Teste que ja existia antes da feature e foi apagado, reduzido ou desligado sem constar na spec."""
+    base, out = st["base_commit"], []
+    globs = cfg.get("test_globs")
+    if not globs:
+        globs = cfg["acceptance_globs"]
+        print("AVISO: stack.json sem test_globs; so os testes de aceite antigos estao protegidos")
+    allowed = {p.replace("\\", "/") for p in CHANGED_TEST.findall(spec_text(fid))}
+    existing = {f for f in git("ls-tree", "-r", "--name-only", base).splitlines() if matches(f, globs)}
+    for row in git("diff", "--numstat", "--no-renames", base).splitlines():
+        _, removed, path = row.split("\t", 2)
+        if path not in existing or path in allowed:
+            continue
+        if not (ROOT / path).exists():
+            out.append(f"teste existente apagado: {path}")
+        elif removed != "0":
+            out.append(f"teste existente com linhas alteradas ou removidas: {path}")
+        else:
+            added = [ln[1:] for ln in git("diff", "-U0", base, "--", path).splitlines()
+                     if ln.startswith("+") and not ln.startswith("+++")]
+            if any(m in ln for ln in added for m in cfg.get("skip_markers", [])):
+                out.append(f"teste existente desligado: {path}")
+    return out
+
+
 def state_path(fid):
     return FEATURES / check_id(fid) / "state.json"
 
@@ -124,8 +171,11 @@ def run_command(name, tests=None):
 
 
 def results(since, classes):
-    """Le JUnit XML gerado nesta execucao: {ID do cenario: passed|failed|skipped}."""
-    rank = {"passed": 0, "skipped": 1, "failed": 2}
+    """Le JUnit XML gerado nesta execucao: {ID do cenario: passed|skipped|failed|error}.
+
+    failed e uma assercao que nao bateu; error e uma excecao, como falha de setup.
+    """
+    rank = {"passed": 0, "skipped": 1, "failed": 2, "error": 3}
     out = {}
     for g in stack()["reports"]:
         for f in ROOT.glob(g):
@@ -138,7 +188,8 @@ def results(since, classes):
                     continue
                 sid = m.group(1).upper() + m.group(2)
                 kinds = {c.tag for c in case}
-                res = "failed" if kinds & {"failure", "error"} else "skipped" if "skipped" in kinds else "passed"
+                res = next((r for tag, r in (("error", "error"), ("failure", "failed"), ("skipped", "skipped"))
+                            if tag in kinds), "passed")
                 if sid not in out or rank[res] > rank[out[sid]]:
                     out[sid] = res
     return out
@@ -190,8 +241,8 @@ def cmd_init(fid):
         raise GateError("state.json ja existe; retome a partir dele")
     save(fid, {
         "id": check_id(fid), "phase": "design", "status": "running", "retry_count": 0,
-        "base_commit": git("rev-parse", "HEAD").strip(), "red_commit": None, "protected_commit": None,
-        "acceptance_files": [], "dependencies_approved": False, "machinery_updates": [],
+        "base_commit": git("rev-parse", "HEAD").strip(), "spec_approved": None, "red_commit": None, "protected_commit": None,
+        "acceptance_files": [], "proven_ids": [], "dependencies_approved": False, "machinery_updates": [],
     })
     print(f"criado {state_path(fid).relative_to(ROOT)}")
     return 0
@@ -298,6 +349,7 @@ def cmd_red(fid):
     st, cfg = load(fid), stack()
     if st["status"] == "atdd_blocked":
         raise GateError("bloqueado: precisa de decisao humana (depois: set ID retry_count=0 status=running)")
+    require_approval(fid, st)
     ids = expected_ids(fid)
     changed = changed_since(st["base_commit"])
     files = [f for f in changed if matches(f, cfg["acceptance_globs"]) and (ROOT / f).exists()]
@@ -307,6 +359,9 @@ def cmd_red(fid):
         raise GateError("commite os testes de aceite antes de confirmar o Red")
     if not tests:
         return fail(fid, st, "atdd_blocked", ["nenhum teste de aceite novo encontrado"])
+    weak = weakened_tests(fid, st, cfg)
+    if weak:
+        return fail(fid, st, "atdd_blocked", weak)
     if run_command("compile_tests"):
         return fail(fid, st, "atdd_blocked", ["os testes nao compilam: isso nao e um Red valido"])
     start = time.time()
@@ -314,16 +369,28 @@ def cmd_red(fid):
     res = results(start, set(tests))
     problems = [f"{i}: sem teste executado" for i in sorted(ids - set(res))]
     problems += [f"{i}: teste ignorado (skip)" for i, r in sorted(res.items()) if r == "skipped"]
+    problems += [f"{i}: erro de execucao, nao falha de assercao. Conserte o setup ou confira o status antes do corpo"
+                 for i, r in sorted(res.items()) if r == "error"]
+    # Ja provado: falhou em um Red anterior desta feature, antes de um Ajustar.
+    proven, met = set(st.get("proven_ids", [])), set(ALREADY_MET.findall(spec_text(fid)))
+    passing = {i for i, r in res.items() if r == "passed"}
+    # CS pode passar no Red: acesso negado por padrao ja barra um endpoint que ainda nao existe.
+    problems += [f"{i}: ja passa sem a implementacao, entao nao prova nada. Conserte o teste ou, se o comportamento "
+                 f"ja existe, registre '- Já atendido: {i}' na spec e volte ao Hard Break 1"
+                 for i in sorted(passing - proven - met) if not i.startswith("CS")]
     if "failed" not in res.values():
         problems.append("nenhum teste falhou: o comportamento ja existe ou o teste nao prova nada")
     if problems:
         return fail(fid, st, "atdd_blocked", problems)
     st.update(red_commit=git("rev-parse", "HEAD").strip(), protected_commit=None, acceptance_files=files,
+              proven_ids=sorted(proven | {i for i, r in res.items() if r == "failed"}),
               phase="build", status="running", retry_count=0)
     save(fid, st)
     print("\nRED CONFIRMADO. Confira se cada falha e por comportamento ausente:")
     for i, r in sorted(res.items()):
-        print(f" - {i}: {'falhou (esperado)' if r == 'failed' else 'JA PASSA: justifique'}")
+        note = "falhou (esperado)" if r == "failed" else "ja passa, provado em Red anterior" if i in proven \
+            else "ja passa, previsto na spec" if i in met else "JA PASSA: confirme no Hard Break 2 que falharia sem o controle"
+        print(f" - {i}: {note}")
     return 0
 
 
@@ -333,13 +400,14 @@ def cmd_verify(fid):
         raise GateError("o Red ainda nao foi confirmado")
     if st["status"] == "code_blocked":
         raise GateError("bloqueado: precisa de decisao humana (depois: set ID retry_count=0 status=running)")
-    ids, problems = expected_ids(fid), []
+    require_approval(fid, st)
+    ids, problems = expected_ids(fid), weakened_tests(fid, st, cfg)
     own = f".claude/features/{fid}/"
     for f in changed_since(st["red_commit"]):
         if matches(f, cfg["acceptance_globs"]):
             problems.append(f"teste de aceite alterado depois do Red: {f}")
     for f in changed_since(st.get("protected_commit") or st["red_commit"]):
-        if matches(f, cfg["protected_globs"]) and not (f.startswith(own) and not f.endswith("spec.md")):
+        if matches(f, cfg["protected_globs"]) and not f.startswith(own):  # a spec e conferida por require_approval
             problems.append(f"arquivo protegido alterado: {f}")
     deps = [f for f in changed_since(st["base_commit"]) if matches(f, cfg["manifest_globs"])]
     if deps and not st["dependencies_approved"]:
@@ -363,6 +431,12 @@ def cmd_verify(fid):
     print("\nGREEN CONFIRMADO")
     print(f" - cenarios aprovados: {', '.join(sorted(ids))}")
     print(" - testes de aceite intactos desde o Red")
+    unproven = sorted(ids - set(st.get("proven_ids", [])))
+    if unproven:
+        print(f" - passaram sem nunca ter falhado: {', '.join(unproven)}")
+    declared = CHANGED_TEST.findall(spec_text(fid))
+    if declared:
+        print(f" - testes existentes alterados com aprovacao: {', '.join(declared)}")
     print(f" - manifestos alterados: {', '.join(deps) or 'nenhum'}")
     print(f" - seguranca: {sec}")
     return 0
@@ -427,12 +501,34 @@ def cmd_hook():
     rel = p.relative_to(ROOT).as_posix() if inside else str(p)
     if inside and matches(rel, cfg["sensitive_globs"]):
         raise GateError(f"arquivo sensivel: {rel}")
+    if inside and matches(rel, [".claude/features/*/state.json"]):
+        raise GateError("state.json so muda pelo gate.py")
     if role not in allow:
         return 0
     if not inside or not matches(rel, allow[role]):
         raise GateError(f"{role} nao pode editar {rel}")
     if role == "feature-builder" and matches(rel, cfg["acceptance_globs"] + cfg["protected_globs"]):
         raise GateError(f"feature-builder nao pode editar {rel}: conserte o codigo, nao o teste")
+    return 0
+
+
+def cmd_prompt():
+    """Registra a aprovacao do Hard Break 1 a partir da mensagem da pessoa, sem passar pelo agente."""
+    data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    if not re.fullmatch(r"\s*aprovado[.!]?\s*", data.get("prompt") or "", re.I):
+        return 0
+    if not (ROOT / ".claude" / "stack.json").is_file():
+        return 0  # projeto que nao usa a BabaAI
+    branch = git("branch", "--show-current").strip()
+    fid = branch.removeprefix("feat/")
+    if fid == branch or not state_path(fid).is_file():
+        return 0
+    st = load(fid)
+    if st["status"] != "waiting_hard_break_1":
+        return 0
+    st["spec_approved"] = spec_hash(fid)
+    save(fid, st)
+    print(f"gate.py: Hard Break 1 de {fid} aprovado e registrado.")
     return 0
 
 
@@ -449,6 +545,12 @@ def main(argv):
         except Exception as e:  # na duvida, bloqueia
             print(f"Bloqueado: {e}", file=sys.stderr)
             return 2
+    if cmd == "prompt":
+        try:
+            return cmd_prompt()
+        except Exception as e:  # nao impede a conversa: sem o registro, o red nao roda
+            print(f"gate.py: aprovacao nao registrada: {e}")
+            return 0
     try:
         stack()  # falha cedo se o projeto nao foi preparado
         if cmd == "run" and rest:

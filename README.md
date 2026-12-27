@@ -64,6 +64,11 @@ claude plugin marketplace update babaai-marketplace
 claude plugin update babaai@babaai-marketplace
 ```
 
+### Da 0.2.0 para a 0.3.0
+
+1. Em cada repositório preparado, acrescente ao `.claude/stack.json` as chaves `test_globs` e `skip_markers`, como no modelo. Sem `test_globs`, só os testes de aceite antigos ficam protegidos, e o `gate.py` avisa.
+2. Demanda em andamento precisa de uma nova aprovação da spec: rode o `/babaai:pipeline-pilot` e responda só `Aprovado` quando ele pedir.
+
 ## Evoluir o plugin
 
 | O quê | Onde |
@@ -82,8 +87,9 @@ A cada mudança:
 
 1. Aumente o `version` em `plugins/babaai/.claude-plugin/plugin.json`. Sem isso, ninguém recebe a atualização.
 2. Valide com `claude plugin validate .` e `claude plugin validate ./plugins/babaai`.
-3. Teste com `claude --plugin-dir ./plugins/babaai`.
-4. Abra um PR.
+3. Rode os testes das travas: `python -m unittest discover -s tests`.
+4. Teste com `claude --plugin-dir ./plugins/babaai`.
+5. Abra um PR.
 
 ### Mudou a skill de Produto?
 
@@ -115,6 +121,8 @@ O score é uma média ponderada: olhe os critérios, não só a nota.
 
 ## Limites conhecidos
 - O hook limita os agentes da squad. A sessão principal segue as permissões normais do Claude Code.
+- A aprovação do Hard Break 1 vem do texto enviado no chat. A trava impede engano e pressa do agente, não alguém decidido a burlar pelo shell da sessão principal. A garantia final continua sendo a `main` protegida.
+- A trava de testes antigos olha linhas removidas, arquivos apagados e marcadores de `skip_markers`. Enfraquecer um teste só acrescentando linhas ainda depende da revisão.
 - Código executado por um teste pode gravar arquivos. O `gate verify` confere os testes de aceite e os arquivos protegidos, e a pipeline corporativa verifica por fora.
 - CVE, SAST e segredos são verificados na pipeline corporativa, não na máquina do dev. Um achado aparece mais tarde, mas sempre antes do merge.
 

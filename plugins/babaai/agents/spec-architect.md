@@ -38,6 +38,10 @@ Regras no formato `- **R1:** ...` e um bloco `gherkin` com `# language: pt`. Tod
 ### 3. Contrato e passos
 Caminhos reais dos arquivos, endpoints ou eventos, exemplos de requisição, resposta e erro, campos obrigatórios e limites. Só dados fictícios. Se a implementação tiver mais de uma parte, liste a ordem em até 5 passos: são as tasks do `feature-builder`, não demandas novas.
 
+Se for o caso, inclua estas linhas, neste formato exato. O `gate.py` só aceita a exceção que estiver aqui:
+- `- Teste existente alterado: `caminho/do/Teste` (motivo)`: a feature muda um comportamento que esse teste já cobre.
+- `- Já atendido: C2 (motivo)`: o sistema já se comporta assim, e o teste vai passar antes da implementação.
+
 ### 4. Segurança
 - **Dados:** quais são pessoais ou sensíveis e onde trafegam.
 - **Acesso:** quem pode, e como a posse do recurso é validada.

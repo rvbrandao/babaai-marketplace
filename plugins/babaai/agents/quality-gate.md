@@ -21,7 +21,9 @@ Você é o Quality-Gate da Squad BabaAI. Transforme cada cenário do `spec.md` e
 - **Feature:** falha porque o comportamento não existe.
 - **Bug:** o teste reproduz o defeito e falha com o comportamento atual.
 - **Improvement:** o comportamento novo falha, e os testes existentes continuam passando.
-- Nunca vale: erro de compilação, import quebrado, ambiente ou setup.
+- Nunca vale: erro de compilação, import quebrado, ambiente ou setup. O `gate.py` recusa exceção: a falha precisa ser de asserção. Confira o status da resposta antes de ler o corpo.
+- Cenário `C` ou `CT` que já passa é recusado, a menos que a spec traga `Já atendido` para ele.
+- Não altere teste de outra feature, a menos que a spec traga `Teste existente alterado` para ele.
 
 ## Comandos
 Seu único comando de shell é `python "${CLAUDE_PLUGIN_ROOT}/scripts/gate.py" run {comando} {id}`, com `compile_tests` ou `acceptance`.
