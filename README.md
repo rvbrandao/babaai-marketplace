@@ -73,6 +73,10 @@ claude plugin update babaai@babaai-marketplace
 1. Em cada repositório preparado, acrescente ao `.claude/stack.json` as chaves `test_globs` e `skip_markers`, como no modelo. Em Angular com Playwright: `"test_globs": ["acceptance/**", "src/**/*.spec.ts"]` e `"skip_markers": [".skip(", ".fixme(", "xit(", "xdescribe("]`. Sem `test_globs`, só os testes de aceite antigos ficam protegidos, e o `gate.py` avisa.
 2. Demanda em andamento precisa de uma nova aprovação da spec: rode o `/babaai:pipeline-pilot` e responda só `Aprovado` quando ele pedir.
 
+### Para a 0.4.0
+
+Nada muda no `stack.json`. Demanda em andamento com revisão obrigatória precisa passar pelo `security-reviewer` antes do Hard Break 2, porque a revisão antiga não tem registro.
+
 ## Evoluir o plugin
 
 | O quê | Onde |
@@ -95,7 +99,9 @@ A cada mudança:
 4. Teste com `claude --plugin-dir ./plugins/babaai`.
 5. Abra um PR.
 
-Mudança na BabaAI entra primeiro neste repositório, por PR. Só depois do merge ela vai para o Nexus-Core e o Nexus-Web.
+Mudança na BabaAI entra primeiro neste repositório, por PR. Só depois do merge ela vai para os projetos que usam cópia em `.claude/`.
+
+**Mantenha a BabaAI genérica.** Ela é a fábrica: serve a qualquer projeto. Nome, termo e regra de negócio ficam no repositório do projeto. Se uma lição só faz sentido em um projeto, o lugar dela é o `stack-profile.md` ou o `project-context.md` de lá.
 
 ### Mudou a skill de Produto?
 
@@ -129,6 +135,7 @@ O score é uma média ponderada: olhe os critérios, não só a nota.
 - O hook limita os agentes da squad. A sessão principal segue as permissões normais do Claude Code.
 - A aprovação do Hard Break 1 vem do texto enviado no chat. A trava impede engano e pressa do agente, não alguém decidido a burlar pelo shell da sessão principal. A garantia final continua sendo a `main` protegida.
 - Se o hook não rodar na sessão, o agente registra a aprovação com `gate approve`, e o `verify` avisa. Isso evita que o fluxo trave, mas nesse caso a garantia é a sua conferência no Hard Break 2.
+- O registro da revisão prova que o `security-reviewer` abriu o diff da feature, não que revisou bem. O relatório dele continua sendo lido no Hard Break 2.
 - A trava de testes antigos reprova arquivo apagado e marcador de `skip_markers`. Teste que só perdeu linhas é listado no `verify`, e quem decide é a revisão no Hard Break 2.
 - Código executado por um teste pode gravar arquivos. O `gate verify` confere os testes de aceite e os arquivos protegidos, e a pipeline corporativa verifica por fora.
 - CVE, SAST e segredos são verificados na pipeline corporativa, não na máquina do dev. Um achado aparece mais tarde, mas sempre antes do merge.
