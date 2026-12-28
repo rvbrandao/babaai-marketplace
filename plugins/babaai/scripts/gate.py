@@ -15,6 +15,9 @@ O script fica no plugin e atua no projeto em que a sessao esta aberta.
   gate.py verify ID               confirma o Green, sem adulteracao
   gate.py diff   ID               mostra o diff da feature
   gate.py publish ID              depois do Hard Break 2: push da branch da feature e PR
+  gate.py import ID ARQUIVO       grava a demanda baixada do painel e confere o formato
+  gate.py panel  ID ARQUIVO [pull | ask TEXTO | pr LINK]
+                                  escreve o que gravar no painel. Sem evento, usa a etapa atual
   gate.py hook                    PreToolUse: limita cada agente ao seu papel
   gate.py prompt                  UserPromptSubmit: registra o "Aprovado" dos Hard Breaks
 """
@@ -670,6 +673,42 @@ def cmd_publish(fid):
     return 0
 
 
+# ---------- painel de demandas ----------
+
+def cmd_import(fid, source):
+    import panel  # so aqui: a falta dele nao pode derrubar o hook
+    path = FEATURES / f"{check_id(fid)}.md"
+    try:
+        new = panel.text(panel.demand(json.loads(Path(source).read_text(encoding="utf-8")), fid))
+    except panel.PanelError as e:
+        raise GateError(str(e))
+    if path.exists() and path.read_text(encoding="utf-8") != new and git("status", "--porcelain", "--", str(path)).strip():
+        raise GateError(f"{path.name} tem mudanca sem commit. Commite ou descarte antes de importar")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(new.encode("utf-8"))
+    print(f"demanda gravada em {path.relative_to(ROOT).as_posix()}")
+    return cmd_check(fid)
+
+
+def cmd_panel(fid, source, event=None, arg=""):
+    import panel
+    if event not in (None, panel.PULL, panel.ASK, panel.PR) or event in (panel.ASK, panel.PR) and not arg.strip():
+        raise GateError("use: panel ID ARQUIVO [pull | ask TEXTO | pr LINK]")
+    source = Path(source)
+    try:
+        d = panel.demand(json.loads(source.read_text(encoding="utf-8")), check_id(fid))
+        out = panel.patch(d, git("config", "user.name").strip(), event, arg.strip(), None if event else load(fid))
+    except panel.PanelError as e:
+        raise GateError(str(e))
+    if out is None:
+        print("PAINEL EM DIA: nada a gravar")
+        return 0
+    target = source.with_name(f"{fid}.patch.json")
+    target.write_bytes(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+    print(f"GRAVE NO PAINEL: {target.resolve().as_posix()}")
+    return 0
+
+
 # ---------- hook ----------
 
 def is_gate_call(command, verb):
@@ -797,6 +836,10 @@ def main(argv):
             return run_command(rest[0], tests)
         if cmd == "set" and len(rest) > 1:
             return cmd_set(rest[0], rest[1:])
+        if cmd == "import" and len(rest) == 2:
+            return cmd_import(*rest)
+        if cmd == "panel" and 2 <= len(rest) <= 4:
+            return cmd_panel(*rest)
         simple = {"init": cmd_init, "check": cmd_check, "approve": cmd_approve, "review": cmd_review, "red": cmd_red, "verify": cmd_verify, "diff": cmd_diff,
                   "publish": cmd_publish}
         if cmd in simple and len(rest) == 1:

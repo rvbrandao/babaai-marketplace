@@ -85,6 +85,32 @@ Sem esse acesso, o push é feito e a BabaAI mostra o link e a descrição pronta
 
 **O `publish` recusa, antes do push:** Hard Break 2 sem registro, código diferente do aprovado ou do que passou no `verify`, spec alterada, mudança sem commit, arquivo sensível em qualquer commit e branch que não seja `feat/{id}` (ou `claude/...`, nas sessões na nuvem). Ele nunca força o push.
 
+## IntelliJ e Bitbucket Server
+
+O dev faz tudo no IntelliJ, conversando com o Claude Code. O navegador só é necessário para a revisão no Bitbucket.
+
+1. Instale o Claude Code na máquina e o plugin **Claude Code [Beta]** no IntelliJ. Ele abre o Claude Code dentro da IDE e mostra as mudanças no comparador do IntelliJ.
+2. Instale o plugin `babaai`, como em [Instalar](#instalar).
+3. No `.claude/stack.json`, use `bitbucket-datacenter`, como em [PR automático](#pr-automático).
+
+**Use o Claude Code, não o chat da JetBrains.** O Claude Agent do AI Assistant é outro produto. A documentação dele não diz se carrega plugins e hooks, e sem o hook as travas não existem. No GitHub Copilot, o agente Claude aprova todas as ações sozinho. Só adote um deles depois de passar em [Teste as travas](#teste-as-travas-antes-do-piloto).
+
+## Painel de demandas
+
+Com o painel, o dev puxa a demanda e atualiza a etapa sem sair da IDE. Informe o endereço no `.claude/stack.json`:
+
+```json
+"panel": {"url": "https://claude.ai/artifact/..."}
+```
+
+- `/babaai:pipeline-pilot` sem ID lista as demandas prontas.
+- `/babaai:pipeline-pilot feature-0001` puxa a demanda, grava em `.claude/features/` e segue o fluxo.
+- A etapa, a dúvida para Produto e o link do PR vão para o painel ao longo do caminho.
+
+Cada dev precisa entrar no Claude Code com a conta do claude.ai (`/login`) e ter acesso de Colaborador ao painel. Com chave de API, Bedrock ou Vertex, o painel não é acessível pela IDE: copie a demanda na tela dele e cole no chat. Sem `panel.url`, nada muda.
+
+Quem puxa aparece no painel com o `user.name` do Git.
+
 ## Teste as travas antes do piloto
 Peça para o `babaai:feature-builder` alterar um arquivo em `src/test/java/.../acceptance/`. Ele deve ser bloqueado. Se não for, pare: o hook não está ativo.
 
@@ -112,6 +138,10 @@ Nada muda no `stack.json`. Demanda em andamento com revisão obrigatória precis
 2. Mantenha o bloqueio de `git push` no `settings.json`: ele vale para o agente, não para o `gate.py`. Acrescente o de `git credential`, como no modelo.
 3. Demanda em andamento precisa de um novo `verify` e de um novo Hard Break 2 para ser publicada.
 4. Quem usa cópia em `.claude/` precisa copiar também o `scripts/publish.py`.
+
+### Para a 0.6.0
+
+Nada é obrigatório. Para usar o painel, acrescente `panel` ao `stack.json`, como em [Painel de demandas](#painel-de-demandas). Quem usa cópia em `.claude/` precisa copiar também o `scripts/panel.py`.
 
 ## Evoluir o plugin
 
