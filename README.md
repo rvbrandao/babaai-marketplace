@@ -36,6 +36,7 @@ Se aparecer `blocked by enterprise policy`, peça ao administrador do Claude par
 | :--- | :--- |
 | `/babaai:babaai-prd-to-feature` | Padroniza uma demanda de Produto para o Confluence, no formato da squad |
 | `/babaai:pipeline-pilot feature-0001` | Conduz a demanda da spec à entrega, com dois Hard Breaks |
+| `/babaai:entregaveis` | Gera a visão dos entregáveis a partir do Git |
 
 O guia para o time está em [`plugins/babaai/docs/guia-squad-babaai.html`](plugins/babaai/docs/guia-squad-babaai.html).
 
@@ -111,6 +112,36 @@ Cada dev precisa entrar no Claude Code com a conta do claude.ai (`/login`) e ter
 
 Quem puxa aparece no painel com o `user.name` do Git.
 
+## Visão dos entregáveis
+
+Um kanban que ninguém preenche: o script lê o Git e gera uma página HTML, com uma linha por feature. Serve para quem quer acompanhar sem abrir card de poucas horas no Jira.
+
+```text
+python plugins/babaai/scripts/board.py CAMINHO/repo-a CAMINHO/repo-b --saida entregaveis.html
+```
+
+Dentro do Claude Code, use `/babaai:entregaveis`. Sem caminho, vale o repositório atual.
+
+| Coluna | O que entra | De onde vem |
+| :--- | :--- | :--- |
+| Spec | Montando a spec, esperando o Hard Break 1 | `state.json` |
+| Construção | Red, Green e revisão de segurança | `state.json` |
+| Aguardando aprovação | Hard Break 2, falta publicar, PR em revisão | `state.json` e PR aberto |
+| Mergeado | Features na branch base nos últimos 30 dias (`--dias` muda) | Branch base |
+
+**O remoto só recebe a feature depois do Hard Break 2.** Antes disso, a etapa está na máquina do dev, e a visão não tem como ver Spec nem Construção. Para o time inteiro aparecer, ligue no `.claude/stack.json`:
+
+```json
+"board": {"share": true}
+```
+
+Com isso, a cada mudança de etapa o `gate.py` grava um JSON pequeno na branch `babaai/estado`, com o login do dev: ID, título, link da demanda, responsáveis, etapa, bloqueio, tentativas e datas. Código, spec e texto da demanda nunca vão. A branch tem histórico próprio e não deve ser mergeada. Se o push falhar, o fluxo avisa e segue.
+
+- `--local` inclui o que só existe nesta máquina.
+- O link do PR usa o mesmo acesso do [PR automático](#pr-automático). Sem ele, a visão sai sem o link e avisa.
+- Feature abandonada continua na visão até alguém apagar o `{id}.json` dela na branch `babaai/estado`.
+- O [Painel de demandas](#painel-de-demandas) continua sendo o lugar de definir e liberar a demanda. Esta visão só lê.
+
 ## Teste as travas antes do piloto
 Peça para o `babaai:feature-builder` alterar um arquivo em `src/test/java/.../acceptance/`. Ele deve ser bloqueado. Se não for, pare: o hook não está ativo.
 
@@ -142,6 +173,10 @@ Nada muda no `stack.json`. Demanda em andamento com revisão obrigatória precis
 ### Para a 0.6.0
 
 Nada é obrigatório. Para usar o painel, acrescente `panel` ao `stack.json`, como em [Painel de demandas](#painel-de-demandas). Quem usa cópia em `.claude/` precisa copiar também o `scripts/panel.py`.
+
+### Para a 0.7.0
+
+Nada é obrigatório. Para o time ver Spec e Construção, acrescente `board` ao `stack.json`, como em [Visão dos entregáveis](#visão-dos-entregáveis). Quem usa cópia em `.claude/` precisa copiar também o `scripts/board.py` e o `templates/entregaveis.html`, em pastas irmãs.
 
 ## Evoluir o plugin
 
