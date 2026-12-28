@@ -149,6 +149,42 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=self.root, capture_output=True).stdout, b"")
 
+    def test_entrega_sem_feature_e_parada_depois_do_merge(self):
+        self.set_state(phase="build", status="waiting_hard_break_2")
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge pull request #7 from x/y", "-m", "feature f1: avisar", "feat/f1")
+        for n, title in ((8, "Pull request #8: Corrige o log"), (9, "Ajusta a esteira (#9)"), (10, "Merge pull request #10 from x/y\n\nf1: contexto")):
+            self.write("n.txt", str(n))
+            self.git("add", "-A")
+            self.git("commit", "-qm", title)
+        self.git("push", "-q", "origin", "main")
+        prov = mock.Mock(pr_url=lambda n: f"https://bb/{n}")
+        with mock.patch.object(board.publish, "provider", return_value=prov):
+            repo, items = board.read_repo(self.root)
+        self.assertEqual([(i["id"], i["etapa"], i["pr"]) for i in items], [("f1", "hb2", "https://bb/7")])
+        self.assertIn("já está na main", items[0]["bloqueio"])
+        self.assertEqual([(o["titulo"], o["pr"]) for o in repo["outros"]],
+                         [("Ajusta a esteira", "https://bb/9"), ("Corrige o log", "https://bb/8")])
+
+    def test_a_fazer_vem_dos_documentos_e_das_demandas_sem_dono(self):
+        self.git("switch", "-q", "main")
+        self.write(".claude/features/f9.md", DEMAND.replace("f1:", "f9:"))
+        self.write("docs/gaps.md", "## Infra\n| Gap | Situação | Peso |\n| :--- | :--- | :--- |\n| **AWS** | Ver [x](y) | Bloqueia a escala |\n"
+                   "| Log | Sem | Importante |\n\n| Não existe | Consequência |\n| --- | --- |\n| Busca | Não acha |\n\n"
+                   "| Decisão | Como está hoje |\n| --- | --- |\n| Vence? | Não |\n\n| Decisão | Por quê | Com quem |\n|---|---|---|\n| Alçada? | x | Produto |\n")
+        self.cfg["board"] = {"backlog": ["docs/gaps.md", "docs/sumiu.md"]}
+        self.write(".claude/stack.json", json.dumps(self.cfg))
+        self.commit()
+        self.git("push", "-q", "origin", "main")
+        prov = mock.Mock(file_url=lambda b, p: f"https://bb/{b}/{p}")
+        with mock.patch.object(board.publish, "provider", return_value=prov):
+            repo, items = board.read_repo(self.root, docs=["docs/nenhum.md"])
+        self.assertEqual([(i["tipo"], i["titulo"]) for i in items],
+                         [("demanda", "Avisar </script> cliente"), ("bloqueia", "AWS"), ("importante", "Log"), ("produto", "Busca"), ("decisao", "Alçada?")])
+        self.assertEqual((items[1]["nota"], items[1]["area"], items[1]["fonte"]), ("Bloqueia a escala. Ver x", "Infra", "https://bb/main/docs/gaps.md"))
+        self.assertEqual(len(repo["avisos"]), 1)
+        self.assertIn("sumiu.md", repo["avisos"][0])
+
     # ---------- pagina ----------
 
     def test_titulo_nao_fecha_o_script_e_a_pagina_traz_os_dados(self):

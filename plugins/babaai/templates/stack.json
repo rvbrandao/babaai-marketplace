@@ -9,7 +9,7 @@
   },
   "publish": {"provider": "github", "remote": "origin", "base": "main"},
   "panel": {"url": ""},
-  "board": {"share": false},
+  "board": {"share": false, "backlog": []},
   "reports": ["target/failsafe-reports/TEST-*.xml"],
   "acceptance_globs": ["src/test/java/**/acceptance/**", "src/test/resources/acceptance/**"],
   "acceptance_test_globs": ["src/test/java/**/acceptance/**/*IT.java"],

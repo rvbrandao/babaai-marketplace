@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Visao dos entregaveis, montada so com o que esta no Git. Uma linha por feature; ninguem move card.
 
-  board.py [REPO ...] [--saida ARQUIVO.html] [--local] [--dias 30]
+  board.py [REPO ...] [--saida ARQUIVO.html] [--local] [--dias 30] [--a-fazer DOC.md ...]
 
 REPO e a pasta de um clone preparado para a BabaAI. Sem REPO, vale a pasta atual.
 --local inclui o que ainda so existe nesta maquina. --dias limita os mergeados exibidos.
+--a-fazer soma documentos do repositorio aos de "board": {"backlog": [...]}, no stack.json.
 
-Le tres lugares do remoto: a branch base (mergeado), as branches de feature (publicado)
-e a branch de status (o que ainda esta na maquina de cada dev). A branch de status so
+Le quatro lugares do remoto: a branch base (mergeado), as branches de feature (publicado),
+os documentos de backlog e as demandas sem estado na base (a fazer), e a branch de status (o que ainda esta na maquina de cada dev). A branch de status so
 existe se o stack.json tiver "board": {"share": true}: o gate.py grava nela a etapa,
 nunca codigo, spec ou texto da demanda.
 """
@@ -30,8 +31,10 @@ TIMEOUT = 30
 BLOCKS = {"spec_blocked": "Dúvida para Produto", "atdd_blocked": "Travada nos testes: precisa de decisão",
           "code_blocked": "Travada no código: precisa de decisão"}
 STAGES = {**panel.STAGE_NAMES, "seg": "Revisão de segurança", "feita": "Fechada, falta publicar",
-          "pr": "PR em revisão", "merge": "Mergeado"}
-COLUMNS = [("Spec", ("spec", "hb1")), ("Construção", ("red", "green", "seg")),
+          "pr": "PR em revisão", "merge": "Mergeado", "fazer": "A fazer"}
+# Titulo de PR no commit de merge: GitHub, Bitbucket e squash.
+MERGE = re.compile(r"Merge pull request #(\d+)|Pull request #(\d+): (.+)|(.+) \(#(\d+)\)")
+COLUMNS = [("A fazer", ("fazer",)), ("Spec", ("spec", "hb1")), ("Construção", ("red", "green", "seg")),
            ("Aguardando aprovação", ("hb2", "feita", "pr")), ("Mergeado", ("merge",))]
 
 
@@ -122,6 +125,52 @@ def share(root, remote, fid, st, demand):
                 raise
 
 
+# ---------- o que falta ----------
+
+def plain(cell):
+    return re.sub(r"\*\*|`", "", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell)).replace("\\|", "|").strip()
+
+
+def tables(text):
+    """(titulo da secao, cabecalho, linhas) de cada tabela do Markdown."""
+    out, section, head, rows = [], "", None, []
+    for line in [*text.splitlines(), ""]:
+        if line.lstrip().startswith("|"):
+            cells = [plain(c) for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+            if head is None:
+                head = cells
+            elif not all(re.fullmatch(r":?-+:?", c) for c in cells):
+                rows.append(cells)
+            continue
+        if head:
+            out.append((section, head, [x for x in rows if len(x) == len(head)]))
+        head, rows = None, []
+        title = re.match(r"#+\s+(.+)", line)
+        section = plain(title[1]) if title else section
+    return out
+
+
+def backlog(text):
+    """Linhas das tabelas que dizem o que falta. O tipo vem do cabecalho; o texto e o do documento."""
+    out = []
+    for section, head, rows in tables(text):
+        for cells in rows:
+            row = dict(zip(head, cells))
+            if head[0] == "Gap" and "Peso" in row:
+                kind = "bloqueia" if row["Peso"].startswith("Bloqueia") else "importante" if row["Peso"] == "Importante" else "outro"
+                # "Bloqueia" e "Importante" ja sao o grupo na pagina: so a ressalva do peso vira texto.
+                note = "" if row["Peso"] in ("Bloqueia", "Importante") else row["Peso"].rstrip(".") + ". "
+                out.append({"tipo": kind, "nota": note + (cells[1] if head[1] != "Peso" else ""), "area": section})
+            elif head[0] == "Não existe":
+                out.append({"tipo": "produto", "nota": cells[1] if len(cells) > 1 else "", "area": section})
+            elif head[0] == "Decisão" and "Com quem" in row:
+                out.append({"tipo": "decisao", "nota": f"Com quem: {row['Com quem']}", "area": section})
+            else:
+                break
+            out[-1]["titulo"] = cells[0]
+    return out
+
+
 # ---------- ler o Git ----------
 
 def show(root, ref, path):
@@ -135,6 +184,29 @@ def stamp(root, ref, path, *opts):
     """(epoch, autor) dos commits que mexeram no arquivo, do mais novo ao mais antigo."""
     rows = git(root, "log", "--format=%ct%x09%an", *opts, ref, "--", path).splitlines()
     return [(int(t), who) for t, _, who in (r.partition("\t") for r in rows)]
+
+
+def deliveries(root, ref):
+    """Commits diretos da base, do mais novo ao mais antigo: data, PR, titulo e arquivos."""
+    out = []
+    log = git(root, "log", "--first-parent", "-m", "--name-only", "--format=%x01%ct%x02%s%x02%b%x02", ref)
+    for entry in log.split("\x01")[1:]:
+        when, subject, body, files = entry.split("\x02")
+        m = MERGE.match(subject)
+        number = next((g for g in (m[1], m[2], m[5]) if g), None) if m else None
+        first = next((ln.strip() for ln in body.splitlines() if ln.strip()), "")
+        # O corpo do Bitbucket antigo lista commits ("* commit ..."): nao e titulo.
+        title = (m[3] or m[4] or (first if not first.startswith("* ") else "") or subject) if m else subject
+        out.append({"em": int(when), "numero": number, "titulo": title, "arquivos": set(files.split("\n"))})
+    return out
+
+
+def delivery_of(fid, merges):
+    """A entrega da feature: a que tem o ID no titulo ou, sem ela, a ultima que mexeu no estado."""
+    named = re.compile(rf"(?<![\w-]){re.escape(fid)}(?![\w-])", re.I)
+    touched = [d for d in merges if any(f.startswith((f"{FOLDER}/{fid}/", f"{FOLDER}/{fid}.md")) for f in d["arquivos"])]
+    state = [d for d in touched if f"{FOLDER}/{fid}/state.json" in d["arquivos"]]
+    return next((d for d in touched if named.search(d["titulo"])), state[0])
 
 
 def features_in(root, ref):
@@ -200,17 +272,17 @@ def candidates(root, space, base, local):
     return out
 
 
-def read_repo(root, local=False, days=30):
-    """({nome, avisos}, features) de um clone. Do que ja entrou na base, so o que mudou nos ultimos dias."""
+def read_repo(root, local=False, days=30, docs=()):
+    """({nome, avisos, outros}, features) de um clone. Do que ja entrou na base, so os ultimos dias."""
     root = Path(root).resolve()
-    cfg = parse((root / ".claude" / "stack.json").read_text(encoding="utf-8")) if (root / ".claude" / "stack.json").is_file() else None
-    if cfg is None:
+    if not (root / ".claude" / "stack.json").is_file():
         raise BoardError(f"{root} nao tem .claude/stack.json")
+    cfg = parse((root / ".claude" / "stack.json").read_text(encoding="utf-8")) or {}
     conf = cfg.get("publish", {})
     remote, base = conf.get("remote", "origin"), conf.get("base", "main")
     url = git(root, "remote", "get-url", remote).strip()
     name = publish.split_remote(url)[2].split("/")[-1] or root.name
-    repo, space = {"nome": name, "avisos": []}, f"refs/babaai/{remote}"
+    repo, space = {"nome": name, "avisos": [], "outros": []}, f"refs/babaai/{remote}"
     try:
         # Espaco proprio: nao mexe nas branches remotas que o dev ve no git branch -r.
         git(root, "fetch", "-q", "--prune", "--no-tags", remote, f"+refs/heads/{base}:{space}/{base}",
@@ -220,39 +292,66 @@ def read_repo(root, local=False, days=30):
     main = f"{space}/{base}"
     if not git(root, "for-each-ref", main):
         raise BoardError(f"{name}: nao consegui ler a branch {base}. {' '.join(repo['avisos'])}")
+    try:
+        prov = publish.provider(conf, url)
+    except publish.ConfigError as e:
+        prov = None
+        repo["avisos"].append(f"Sem links nem consulta de PR: {e}")
+    pr_link = lambda n: prov.pr_url(n) if prov and n else None
 
-    on_base = features_in(root, main)
-    others, items = candidates(root, space, on_base, local), []
-    recent = set(git(root, "log", "--first-parent", "-m", "--name-only", "--format=", f"--since={int(time.time()) - days * 86400}",
-                     main, "--", FOLDER + "/").splitlines())
+    on_base, merges, limit = features_in(root, main), deliveries(root, main), time.time() - days * 86400
+    others, items, used = candidates(root, space, on_base, local), [], set()
     for fid, blob in on_base.items():
-        path = f"{FOLDER}/{fid}/state.json"
-        if path not in recent and fid not in others:
+        done = delivery_of(fid, merges)
+        used.add(done["numero"])
+        if done["em"] < limit and fid not in others:
             continue
         st = parse(git(root, "cat-file", "blob", blob)) or {}
         status = next((c for c in others.get(fid, []) if c["onde"] == "status"), {})
         if stage(st) == "feita":
             others.pop(fid, None)
             item = from_ref(root, main, fid, st, onde="remoto", etapa="merge", bloqueio=None)
-            merged = stamp(root, main, path, "--first-parent")[0][0]
-            authors = stamp(root, main, path, "--no-merges")
+            authors = stamp(root, main, f"{FOLDER}/{fid}/state.json", "--no-merges")
             start = status.get("inicio") if isinstance(status.get("inicio"), int) else item["inicio"]
             # Em squash, o primeiro commit e o proprio merge: sem inicio conhecido, nao ha prazo a mostrar.
-            item.update(em=merged, dev=authors[0][1] if authors else item["dev"], inicio=start if start < merged else None)
-            items.append(item)
+            item.update(em=done["em"], dev=authors[0][1] if authors else item["dev"], pr=pr_link(done["numero"]),
+                        inicio=start if start < done["em"] else None)
+            if item["em"] >= limit:
+                items.append(item)
         elif fid not in others:
             item = from_ref(root, main, fid, st, onde="remoto")
-            items.append({**item, "bloqueio": f"Está na {base} sem ter fechado o fluxo"})
+            items.append({**item, "em": done["em"], "pr": pr_link(done["numero"]),
+                          "bloqueio": f"O código já está na {base}, mas o fluxo parou em: {STAGES[item['etapa']]}"})
     items += [max(found, key=lambda c: c["em"]) for found in others.values()]  # no empate, vale o primeiro
+
+    # Entrega sem feature: fundacao, correcao direta, atualizacao de ferramenta.
+    ids = re.compile("|".join(rf"(?<![\w-]){re.escape(i)}(?![\w-])" for i in on_base) or r"(?!)", re.I)
+    repo["outros"] = [{"titulo": d["titulo"], "em": d["em"], "pr": pr_link(d["numero"])} for d in merges
+                      if d["numero"] and d["numero"] not in used and d["em"] >= limit and not ids.search(d["titulo"])]
+
+    known = {i["id"] for i in items} | set(on_base)
+    for path in git(root, "ls-tree", "--name-only", main, "--", FOLDER + "/").splitlines():
+        m = re.fullmatch(rf"{re.escape(FOLDER)}/({ID})\.md", path)
+        if m and m[1] not in known:  # demanda escrita, que ninguem puxou
+            when, who = stamp(root, main, path)[0]
+            items.append({**describe(m[1], {}, show(root, main, path)), "etapa": "fazer", "tipo": "demanda", "em": when, "dev": None})
+    for path in dict.fromkeys([*cfg.get("board", {}).get("backlog", []), *docs]):
+        text = show(root, main, path)
+        if not text:
+            if path not in docs:  # --a-fazer vale para todos os repositorios, e so um costuma ter o documento
+                repo["avisos"].append(f"Documento de backlog não encontrado na {base}: {path}")
+            continue
+        when = stamp(root, main, path)[0][0]
+        items += [{**i, "id": None, "etapa": "fazer", "em": when, "dev": None, "bloqueio": None,
+                   "fonte": prov.file_url(base, path) if prov else None} for i in backlog(text)]
 
     pending = [i for i in items if i["etapa"] == "pr"]
     try:
-        prov = publish.provider(conf, url) if pending else None
-        for i in pending:
+        for i in pending if prov else ():
             i["pr"] = prov.find(i["branch"], base)
             if not i["pr"]:
                 i["bloqueio"] = "Publicada, mas sem PR aberto"
-    except (publish.ConfigError, publish.Unavailable, LookupError, TypeError, ValueError) as e:
+    except (publish.Unavailable, LookupError, TypeError, ValueError) as e:
         repo["avisos"].append(f"Não deu para consultar os PRs: {e}")
     for i in items:
         i["repo"] = name
@@ -271,6 +370,9 @@ def render(data):
 
 def summary(items):
     for title, stages in COLUMNS:
+        if stages == ("fazer",):
+            print(f"\n{title}: {sum(i['etapa'] == 'fazer' for i in items)}")
+            continue  # a pagina agrupa; no terminal seria uma parede de texto
         here = sorted((i for i in items if i["etapa"] in stages), key=lambda i: i["em"])
         print(f"\n{title}: {len(here)}")
         for i in here:
@@ -285,23 +387,22 @@ def main(argv):
     p.add_argument("--saida", default=str(Path.home() / "babaai-entregaveis.html"))
     p.add_argument("--local", action="store_true")
     p.add_argument("--dias", type=int, default=30)
+    p.add_argument("--a-fazer", action="append", default=[], metavar="DOC.md", dest="docs")
     p.add_argument("--exemplo", action="store_true", help=argparse.SUPPRESS)
     a = p.parse_args(argv)
     repos, items, failed = [], [], 0
     for path in a.repos:
         try:
-            repo, found = read_repo(path, a.local, a.dias)
+            repo, found = read_repo(path, a.local, a.dias, a.docs)
         except (BoardError, OSError) as e:
             failed += 1
-            repo, found = {"nome": Path(path).resolve().name, "avisos": [f"Não foi lido: {e}"]}, []
+            repo, found = {"nome": Path(path).resolve().name, "avisos": [f"Não foi lido: {e}"], "outros": []}, []
         repos.append(repo)
         items += found
         for w in repo["avisos"]:
             print(f"AVISO {repo['nome']}: {w}", file=sys.stderr)
     if failed == len(a.repos):
         return 1
-    limit = time.time() - a.dias * 86400
-    items = [i for i in items if i["etapa"] != "merge" or i["em"] >= limit]
     out = Path(a.saida)
     out.write_bytes(render({"gerado": int(time.time()), "dias": a.dias, "exemplo": a.exemplo,
                             "repos": repos, "itens": items}).encode("utf-8"))

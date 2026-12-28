@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Entregáveis BabaAI</title>
-<meta name="claude:search" content="Quadro kanban dos entregáveis de uma squad, montado a partir do Git. Mostra uma linha por feature em quatro colunas: Spec, Construção, Aguardando aprovação e Mergeado, com busca, filtro por repositório e destaque para o que espera uma pessoa. Cabeçalho azul-marinho e cartões amarelos para pendências.">
+<meta name="claude:search" content="Quadro kanban dos entregáveis de uma squad, montado a partir do Git. Mostra uma linha por feature em cinco colunas: A fazer, Spec, Construção, Aguardando aprovação e Mergeado, com busca, filtro por repositório e destaque para o que espera uma pessoa. Cabeçalho azul-marinho e cartões amarelos para pendências.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0c1326);--col:light-dark(#dfe7f7,#152040);--card:light-dark(#fff,#1f2c54);--ink:light-dark(#14213d,#eef3ff);--soft:light-dark(#44506c,#b3c0de);--line:light-dark(#9fb0d3,#435590);--blue:light-dark(#1d4ed8,#8fb0ff);--sun:#ffc53d;--wait:light-dark(#ffe08a,#5a4510);--bad:light-dark(#a62b12,#ffa28e)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -24,7 +24,7 @@ form button{font-weight:700;cursor:pointer}
 form button[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:#14213d}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 #avisos{margin:0 0 16px;padding:12px 16px 12px 34px;background:var(--wait);border-radius:12px;overflow-wrap:anywhere}
-#quadro{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start}
+#quadro{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:start}
 section{background:var(--col);border-radius:16px;padding:14px}
 h2{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:18px;line-height:1.2;margin:0}
 h2 span{font-size:30px;font-weight:800}
@@ -41,9 +41,12 @@ article.pede .trava{color:var(--ink)}
 .links{display:flex;flex-wrap:wrap;gap:0 16px}
 a{color:var(--blue);font-weight:700;display:inline-flex;align-items:center;min-height:44px;font-size:15px}
 article.pede a{color:light-dark(#143a9e,#cfdcff)}
-details{margin-top:28px;max-width:75ch}summary{cursor:pointer;font-weight:700;min-height:44px;padding-block:10px}
-@media(max-width:980px){#quadro{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:560px){#quadro{grid-template-columns:minmax(0,1fr)}input{max-width:none}}
+.grupo{border-top:2px solid var(--line);margin-top:12px}.grupo summary{display:flex;justify-content:space-between;gap:8px}.grupo summary span{font-weight:800}
+.grupo ul{list-style:none;margin:0;padding:0}.grupo li{background:var(--card);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:14px;overflow-wrap:anywhere}.grupo li b{display:block;font-size:15px;line-height:1.3}.grupo li a{font-size:14px;display:flex}
+#abas{display:none;gap:8px;overflow-x:auto;margin:0 -16px 12px;padding:4px 16px}#abas button{flex:none;font:inherit;font-weight:700;min-height:44px;padding:8px 14px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink)}#abas button[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:#14213d}
+.nota{margin-top:28px;max-width:75ch}summary{cursor:pointer;font-weight:700;min-height:44px;padding-block:10px}
+@media(max-width:1000px){#abas{display:flex}#quadro{display:block}section{display:none}section.on{display:block}}
+@media(max-width:560px){input{max-width:none}}
 </style>
 </head>
 <body>
@@ -55,9 +58,11 @@ details{margin-top:28px;max-width:75ch}summary{cursor:pointer;font-weight:700;mi
 <button id="pede" type="button" aria-pressed="false">Só o que espera alguém</button>
 </form>
 <ul id="avisos"></ul>
+<div id="abas" role="group" aria-label="Colunas"></div>
 <div id="quadro"></div>
-<details><summary>De onde vem cada etapa</summary>
+<details class="nota"><summary>De onde vem cada etapa</summary>
 <p>Nada aqui é preenchido à mão. A etapa vem do <code>state.json</code> de cada feature, gravado pelo <code>gate.py</code>. Mergeado é o que já está na branch principal do remoto. O tempo conta desde a última mudança de etapa.</p>
+<p>A fazer vem das tabelas dos documentos de backlog do repositório e das demandas que ninguém puxou. O mesmo assunto pode aparecer como lacuna, funcionalidade e decisão, se o documento o trata assim.</p>
 <p>O que ainda está na máquina do dev só aparece se o repositório compartilha a etapa.</p></details>
 </main>
 <script>{
@@ -66,12 +71,13 @@ const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const url=u=>/^https?:\/\//.test(u||'')?esc(u):'';
 const cols=[
+ ['A fazer','O que os documentos dizem que falta',['fazer']],
  ['Spec','Definir e aprovar o que será feito',['spec','hb1']],
  ['Construção','Testes, código e segurança',['red','green','seg']],
  ['Aguardando aprovação','Entrega pronta, falta uma pessoa',['hb2','feita','pr']],
  ['Mergeado',`Últimos ${D.dias} dias`,['merge']]];
 const nomes={spec:'Montando a spec',hb1:'Dev precisa aprovar a spec (HB1)',red:'Red: escrevendo os testes',green:'Green: escrevendo o código',seg:'Revisão de segurança',hb2:'Dev precisa aprovar a entrega (HB2)',feita:'Aprovada, falta publicar',pr:'PR espera a revisão de um colega',merge:'Entregue'};
-const espera=i=>i.etapa!=='merge'&&(!!i.bloqueio||['hb1','hb2','feita','pr'].includes(i.etapa));
+const espera=i=>!['merge','fazer'].includes(i.etapa)&&(!!i.bloqueio||['hb1','hb2','feita','pr'].includes(i.etapa));
 const dias=s=>{const d=Math.floor(s/86400);return d<1?'menos de 1 dia':d===1?'1 dia':`${d} dias`};
 const agora=Date.now()/1000;
 const quando=t=>new Date(t*1000).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
@@ -84,22 +90,32 @@ const cartao=i=>{
  ${i.bloqueio?`<p class="trava">${esc(i.bloqueio)}</p>`:i.etapa==='merge'?'':`<p class="etapa">${nomes[i.etapa]}</p>`}
  <p>${tempo}</p><p>Dev: ${esc(i.dev||'não informado')}${i.produto?` · Produto: ${esc(i.produto)}`:''}</p>${i.onde==='local'?'<p>Só nesta máquina</p>':''}
  ${pr||fonte?`<div class="links">${pr?`<a href="${pr}">Abrir o PR</a>`:''}${fonte?`<a href="${fonte}">Ver a demanda</a>`:''}</div>`:''}</article>`};
-let so=false;
+const dia=t=>new Date(t*1000).toLocaleDateString('pt-BR');
+const grupo=(t,l,aberto)=>l.length?`<details class="grupo" ${aberto?'open':''}><summary>${t}<span>${l.length}</span></summary><ul>${l.join('')}</ul></details>`:'';
+const tipos=[['demanda','Demandas para puxar'],['bloqueia','Impede a produção'],['importante','Importante'],['produto','Funcionalidades que não existem'],['decisao','Decisões sem resposta'],['outro','Outras lacunas']];
+const falta=c=>tipos.map(([k,t],n)=>grupo(t,c.filter(i=>i.tipo===k).map(i=>`<li><b>${esc(i.titulo)}</b>${esc(i.nota)}${url(i.fonte)?` <a href="${url(i.fonte)}">Ver no documento</a>`:''}</li>`),n<2||so)).join('');
+let coluna=0,so=false;
 const desenha=()=>{
  const q=$('busca').value.trim().toLowerCase(),r=$('repo').value;
- const v=D.itens.filter(i=>(!r||i.repo===r)&&(!so||espera(i))&&(!q||[i.id,i.titulo,i.dev,i.produto].join(' ').toLowerCase().includes(q)));
- $('quadro').innerHTML=cols.map(([t,s,e])=>{
+ const v=D.itens.filter(i=>(!r||i.repo===r)&&(!so||espera(i))&&(!q||[i.id,i.titulo,i.dev,i.produto,i.nota,i.area].join(' ').toLowerCase().includes(q)));
+ const extra=so?[]:D.repos.filter(x=>!r||x.nome===r).flatMap(x=>x.outros.map(o=>({...o,repo:x.nome}))).filter(o=>!q||o.titulo.toLowerCase().includes(q)).sort((a,b)=>b.em-a.em);
+ $('abas').innerHTML=cols.map(([t,,e],n)=>`<button type="button" data-n="${n}" aria-pressed="${n===coluna}">${t} ${v.filter(i=>e.includes(i.etapa)).length}</button>`).join('');
+ const ab=$('abas'),on=ab.children[coluna];ab.scrollLeft=on.offsetLeft-ab.offsetLeft-16;
+ $('quadro').innerHTML=cols.map(([t,s,e],n)=>{
   const c=v.filter(i=>e.includes(i.etapa)).sort((a,b)=>e[0]==='merge'?b.em-a.em:espera(b)-espera(a)||a.em-b.em);
-  return `<section><h2>${t}<span>${c.length}</span></h2><p>${s}</p>${c.map(cartao).join('')||'<p style="margin-top:12px">Nada aqui agora.</p>'}</section>`}).join('')};
-const w=D.itens.filter(espera).length,a=D.itens.filter(i=>i.etapa!=='merge').length;
+  const corpo=e[0]==='fazer'?falta(c):c.map(cartao).join('')+(e[0]==='merge'?grupo('Entregas sem feature',extra.map(o=>`<li><b>${esc(o.titulo)}</b>${esc(o.repo)}, ${dia(o.em)}${url(o.pr)?` <a href="${url(o.pr)}">Abrir o PR</a>`:''}</li>`),!!q):'');
+  return `<section class="${n===coluna?'on':''}"><h2>${t}<span>${c.length}</span></h2><p>${s}</p>${corpo||'<p style="margin-top:12px">Nada aqui agora.</p>'}</section>`}).join('')};
+const w=D.itens.filter(espera).length,f=D.itens.filter(i=>i.etapa==='fazer').length,m=D.itens.filter(i=>i.etapa==='merge').length,a=D.itens.length-f-m;
 $('titulo').textContent=!D.itens.length?'Nenhum entregável no Git ainda':w?`${w} ${w===1?'entrega espera':'entregas esperam'} uma pessoa`:'Nenhuma entrega espera uma pessoa';
-$('resumo').textContent=`${a} em andamento e ${D.itens.length-a} ${D.itens.length-a===1?'mergeada':'mergeadas'} nos últimos ${D.dias} dias. Lido do Git em ${quando(D.gerado)}.`;
+$('resumo').textContent=`${m} ${m===1?'feature mergeada':'features mergeadas'} em ${D.dias} dias, ${a} em andamento${f?` e ${f} ${f===1?'item':'itens'} a fazer`:''}. Lido do Git em ${quando(D.gerado)}.`;
 if(D.exemplo)$('demo').textContent='Exemplo: features e pessoas fictícias, lidas de repositórios Git de teste.';
 $('avisos').innerHTML=D.repos.flatMap(r=>r.avisos.map(t=>`<li><b>${esc(r.nome)}:</b> ${esc(t)}</li>`)).join('');
 $('repo').innerHTML='<option value="">Todos os repositórios</option>'+D.repos.map(r=>`<option>${esc(r.nome)}</option>`).join('');
 $('repo').hidden=D.repos.length<2;
 $('filtros').addEventListener('submit',e=>e.preventDefault());
 $('busca').addEventListener('input',desenha);$('repo').addEventListener('change',desenha);
+coluna=Math.max(0,cols.findIndex(([,,e])=>D.itens.some(i=>e.includes(i.etapa)&&espera(i))));
+$('abas').addEventListener('click',e=>{const b=e.target.closest('button');if(b){coluna=+b.dataset.n;desenha()}});
 $('pede').addEventListener('click',()=>{so=!so;$('pede').setAttribute('aria-pressed',so);desenha()});
 desenha();
 }</script>

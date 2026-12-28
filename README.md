@@ -124,6 +124,7 @@ Dentro do Claude Code, use `/babaai:entregaveis`. Sem caminho, vale o repositór
 
 | Coluna | O que entra | De onde vem |
 | :--- | :--- | :--- |
+| A fazer | Demandas escritas que ninguém puxou e o que os documentos de backlog dizem que falta | Branch base |
 | Spec | Montando a spec, esperando o Hard Break 1 | `state.json` |
 | Construção | Red, Green e revisão de segurança | `state.json` |
 | Aguardando aprovação | Hard Break 2, falta publicar, PR em revisão | `state.json` e PR aberto |
@@ -136,6 +137,22 @@ Dentro do Claude Code, use `/babaai:entregaveis`. Sem caminho, vale o repositór
 ```
 
 Com isso, a cada mudança de etapa o `gate.py` grava um JSON pequeno na branch `babaai/estado`, com o login do dev: ID, título, link da demanda, responsáveis, etapa, bloqueio, tentativas e datas. Código, spec e texto da demanda nunca vão. A branch tem histórico próprio e não deve ser mergeada. Se o push falhar, o fluxo avisa e segue.
+
+**O que falta fazer** vem de documentos do próprio repositório. Informe os caminhos em `board`, no `stack.json`, ou com `--a-fazer CAMINHO`:
+
+```json
+"board": {"backlog": ["docs/gaps.md"]}
+```
+
+O script lê as tabelas com estes cabeçalhos e ignora o resto do documento:
+
+| Primeira coluna | Outra coluna obrigatória | Vira |
+| :--- | :--- | :--- |
+| `Gap` | `Peso`, que começa com `Bloqueia` ou `Importante` | Lacuna, agrupada pelo peso |
+| `Não existe` | | Funcionalidade que não existe |
+| `Decisão` | `Com quem` | Decisão sem resposta |
+
+Um item sai da visão quando alguém o tira do documento. O script não confere se ele já foi resolvido no código.
 
 - `--local` inclui o que só existe nesta máquina.
 - O link do PR usa o mesmo acesso do [PR automático](#pr-automático). Sem ele, a visão sai sem o link e avisa.
