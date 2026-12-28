@@ -72,6 +72,12 @@ class GitHub:
     def link(self, branch, base):
         return f"https://{self.host}/{self.owner}/{self.repo}/compare/{quote(base)}...{quote(branch)}?expand=1"
 
+    def pr_url(self, number):
+        return f"https://{self.host}/{self.owner}/{self.repo}/pull/{number}"
+
+    def file_url(self, branch, path):
+        return f"https://{self.host}/{self.owner}/{self.repo}/blob/{quote(branch)}/{quote(path)}"
+
     def api(self, path, payload=None):
         cmd = ["gh", "api", "--hostname", self.host, f"repos/{self.owner}/{self.repo}/{path}"]
         if payload is not None:
@@ -113,6 +119,12 @@ class Bitbucket:
     def link(self, branch, base):
         return f"{self.base}/{self.path()}/pull-requests?create&" + urlencode(
             {"sourceBranch": f"refs/heads/{branch}", "targetBranch": f"refs/heads/{base}"})
+
+    def pr_url(self, number):
+        return f"{self.base}/{self.path()}/pull-requests/{number}"
+
+    def file_url(self, branch, path):
+        return f"{self.base}/{self.path()}/browse/{quote(path)}?" + urlencode({"at": f"refs/heads/{branch}"})
 
     def credential(self):
         u = urlsplit(self.base)
