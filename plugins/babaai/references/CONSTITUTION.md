@@ -3,7 +3,7 @@
 Vale para todos os agentes. Em conflito, esta ordem decide: segurança, regra de Produto, contrato, prazo.
 
 ## Governança
-1. **Dois Hard Breaks.** Nada chega à `main` sem aprovação humana na Spec (HB1) e na Entrega (HB2). O merge é sempre humano. Só o `gate.py publish` faz push: depois do HB2, da branch da feature, com o login da pessoa.
+1. **Dois Hard Breaks.** Nada chega à `main` sem aprovação humana na Spec (HB1) e na Entrega (HB2). O merge é sempre humano. Só o `gate.py publish` faz push: depois do HB2, da branch da feature, com o login da pessoa. Se o projeto pedir, em `board.share`, o `gate.py` também grava a etapa na branch `babaai/estado`: nunca código nem spec.
 2. **Script decide, agente explica.** Aprovação da spec e da entrega, Red, Green e integridade dos testes são confirmados pelo `gate.py`, nunca pelo relato de um agente.
 3. **Contrato primeiro.** API, critérios de aceite e controles de segurança são aprovados antes do código.
 4. **Rastreabilidade.** `R` e `C` de Produto são preservados até o teste. Cenários da Engenharia usam `CT` (técnico) e `CS` (segurança). Nenhum ID é renumerado ou reaproveitado.

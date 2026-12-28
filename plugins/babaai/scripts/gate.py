@@ -806,6 +806,20 @@ def cmd_prompt():
     return 0
 
 
+def share_stage(fid):
+    """Conta ao time a etapa atual, se o projeto pediu. Nunca trava o fluxo nem envia codigo."""
+    try:
+        cfg = stack()
+        if cfg.get("board", {}).get("share") is not True or not state_path(fid).is_file():
+            return
+        import board  # so aqui: a falta dele nao pode derrubar o hook
+        demand = FEATURES / f"{fid}.md"
+        board.share(ROOT, cfg.get("publish", {}).get("remote", "origin"), fid, load(fid),
+                    demand.read_text(encoding="utf-8") if demand.is_file() else "")
+    except Exception as e:
+        print(f"AVISO: a etapa nao foi compartilhada na visao dos entregaveis: {e}")
+
+
 def main(argv):
     for s in (sys.stdout, sys.stderr):  # console do Windows nao e UTF-8 por padrao
         s.reconfigure(encoding="utf-8", errors="replace")
@@ -835,7 +849,9 @@ def main(argv):
                                 if matches(f, cfg["acceptance_test_globs"])})
             return run_command(rest[0], tests)
         if cmd == "set" and len(rest) > 1:
-            return cmd_set(rest[0], rest[1:])
+            code = cmd_set(rest[0], rest[1:])
+            share_stage(rest[0])
+            return code
         if cmd == "import" and len(rest) == 2:
             return cmd_import(*rest)
         if cmd == "panel" and 2 <= len(rest) <= 4:
@@ -843,7 +859,10 @@ def main(argv):
         simple = {"init": cmd_init, "check": cmd_check, "approve": cmd_approve, "review": cmd_review, "red": cmd_red, "verify": cmd_verify, "diff": cmd_diff,
                   "publish": cmd_publish}
         if cmd in simple and len(rest) == 1:
-            return simple[cmd](rest[0])
+            code = simple[cmd](rest[0])
+            if cmd in ("init", "red", "verify"):
+                share_stage(rest[0])
+            return code
         print(__doc__)
         return 1
     except (GateError, OSError, KeyError, TypeError, AttributeError, ValueError, ET.ParseError) as e:
