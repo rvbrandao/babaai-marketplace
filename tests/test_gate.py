@@ -128,6 +128,28 @@ class GateTest(unittest.TestCase):
         self.write(SPEC, DEMAND + "mudou\n")
         self.assertRefused(self.run_with("verify", C1="passed", C2="passed"), "mudou depois da aprovacao")
 
+    def test_spec_que_reescreve_produto_nao_chega_a_pessoa(self):
+        demand = ("- **R1:** Só o administrador exclui.\n  - vale para loja com < 5 pessoas\n- **R2:** y\n"
+                  "# cobre: R1\nCenário: C1 - a\n  Então nega\n\nCenário: C2 - b\n")
+        self.write(".claude/features/f1.md", demand)
+        for old, new, item in (("Só o administrador", "Qualquer pessoa", "R1"), ("< 5", "> 5", "R1"),
+                               ("Então nega", "Então permite", "C1"), ("C2 - b", "C2 - c", "C2"),
+                               ("- **R2:** y\n", "- **R2:** y\n- **R1:** outra versão\n", "R1")):
+            self.write(SPEC, demand.replace(old, new))
+            result = self.gate("set", "f1", "status=waiting_hard_break_1")
+            self.assertRefused(result, "mudou o texto de Produto")
+            self.assertIn(f" - {item}\n", result[1])
+            self.assertEqual(self.state()["status"], "running")
+        self.write(SPEC, demand.replace("< 5", "<  **5**").replace("# cobre: R1\n", "")
+                   + "  # cobre: R1\nCenário: CT1 - da Engenharia\n  Então z\n- Já atendido: C2 (motivo)\n")
+        code, out = self.gate("set", "f1", "status=waiting_hard_break_1")
+        self.assertEqual(code, 0, out)
+
+    def test_red_recusa_demanda_alterada_depois_da_aprovacao(self):
+        self.approve()
+        self.write(".claude/features/f1.md", DEMAND.replace("**R1:** x", "**R1:** outra"))
+        self.assertRefused(self.run_with("red", C1="failure", C2="failure"), "mudou o texto de Produto")
+
     def test_quebra_de_linha_do_windows_nao_invalida_a_aprovacao(self):
         self.approve()
         self.write(SPEC, DEMAND.replace("\n", "\r\n"))
@@ -154,6 +176,7 @@ class GateTest(unittest.TestCase):
 
     def test_varias_specs_esperando_exigem_o_id(self):
         self.gate("init", "f2")
+        self.write(".claude/features/f2.md", DEMAND)
         self.write(".claude/features/f2/spec.md", DEMAND)
         for f in ("f1", "f2"):
             self.gate("set", f, "status=waiting_hard_break_1")

@@ -21,7 +21,7 @@ Nesses casos, devolva só as perguntas, em linguagem de Produto. Para tamanho, d
 Se Material de apoio trouxer `Tamanho aceito por`, não pare pelo tamanho: siga e destaque o risco na seção 5.
 
 ## Regras
-- Preserve `R1, R2...` e `C1, C2...` com o texto original.
+- Preserve `R1, R2...` e `C1, C2...` com o texto original, inclusive as observações entre parênteses. O `gate.py` compara palavra por palavra e recusa a spec que mudou o texto. Esclarecimento seu vai para `CT`, `CS` ou a seção 5.
 - Cenários seus: `CT` para técnico (`# origem: tech`) e `CS` para segurança (`# origem: seguranca`). Cada um cita a regra ou ameaça com `# cobre:`.
 - Crie só cenário que mude uma decisão. Em demanda `low`, 2 ou 3 costumam bastar.
 - Não invente regra de negócio: registre a dúvida para o Hard Break 1.

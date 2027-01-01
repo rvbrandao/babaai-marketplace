@@ -59,6 +59,7 @@ SCENARIO = re.compile(r"(?:Cenário|Esquema do Cenário|Scenario):\s*((?:CT|CS|C
 ANY_SCENARIO = re.compile(r"^\s*(?:Cenário|Esquema do Cenário|Scenario):.*$", re.M)
 TITLES = ["1. Objetivo", "2. Escopo", "3. Regras de Negócio", "4. Critérios de Aceite", "5. Pendências", "6. Material de apoio"]
 RULE = re.compile(r"\*\*(R\d+):?\*\*")
+RULE_LINE = re.compile(r"^\s*(?:[-*•]\s+)?\*\*(R\d+):?\*\*:?(.*)")
 TEST_ID = re.compile(r"^(CT|CS|C)(\d+)(?!\d)", re.I)
 # Excecoes que so valem escritas na spec, porque a spec e o que a pessoa aprova no Hard Break 1.
 RETIRED_TEST = re.compile(r"^\s*[-*]\s*Teste existente retirado:\s*`([^`\n]+)`", re.M)
@@ -275,8 +276,47 @@ def demand_problems(text):
     return out
 
 
+def product_items(text):
+    """{ID: [textos]} das regras e dos cenarios. Comentario, tag e marcacao nao contam como texto."""
+    out, rule, scenario = {}, None, None
+    blank = False
+    for line in text.splitlines():
+        bare = line.strip()
+        r, s = RULE_LINE.match(line), SCENARIO.search(line)
+        if r or s:
+            rule, scenario = (r[1], None) if r else (None, s[1])
+            out.setdefault(rule or scenario, []).append([r[2] if r else line[:s.start(1)] + line[s.end(1):]])
+        elif re.match(r"```|#{1,6}\s+\d+\.\s", bare):
+            rule = scenario = None
+        elif rule and re.match(r"[#@]", bare):
+            rule = None
+        elif scenario:
+            if re.match(r"[-•]\s", bare):  # lista de markdown: o cenario acabou, mesmo sem a cerca
+                scenario = None
+            elif bare and not re.match(r"[#@]", bare):
+                out[scenario][-1].append(bare)
+        elif rule and bare:
+            # Subitem e linha quebrada ainda sao da regra; outro item ou paragrafo, nao.
+            if re.match(r"\s", line) or not blank and not re.match(r"[-*•]\s", bare):
+                out[rule][-1].append(bare)
+            else:
+                rule = None
+        blank = not bare
+    # Sinal e numero contam ("< 5" nao e "> 5"); espaco, negrito e crase, nao.
+    return {i: [re.sub(r"[\s*`]+", " ", " ".join(t)).strip() for t in texts] for i, texts in out.items()}
+
+
+def rewritten(demand, spec):
+    """O que a spec diz diferente do que Produto escreveu: a pessoa aprovaria um texto achando que e o outro."""
+    wrote, out = product_items(demand), []
+    for i, texts in product_items(spec).items():
+        # CT e CS sao da Engenharia. Uma segunda versao do mesmo ID tambem e mudanca.
+        out += [f"{i}\n   Produto: {wrote[i][0]}\n   spec:    {t}" for t in texts if i in wrote and t not in wrote[i]]
+    return out
+
+
 def expected_ids(fid):
-    """IDs do spec.md; falha se a spec perdeu algo que Produto escreveu."""
+    """IDs do spec.md; falha se a spec perdeu ou reescreveu algo que Produto escreveu."""
     demand = (FEATURES / f"{fid}.md").read_text(encoding="utf-8")
     bad = demand_problems(demand)
     if bad:
@@ -287,6 +327,10 @@ def expected_ids(fid):
     lost |= {r for r in RULE.findall(demand) if not re.search(rf"\b{r}\b", spec)}
     if lost:
         raise GateError(f"spec.md perdeu itens de Produto: {', '.join(sorted(lost))}")
+    changed = rewritten(demand, spec)
+    if changed:
+        raise GateError("spec.md mudou o texto de Produto. Copie o texto original. Se a regra mudou de fato, Produto "
+                        "atualiza a demanda primeiro:\n - " + "\n - ".join(changed))
     if not ids:
         raise GateError("spec.md nao tem cenarios com ID (C, CT ou CS)")
     return ids
@@ -362,6 +406,17 @@ def restore_markdown(text):
     return new if words(new) == words(text) else text
 
 
+def format_problems(text):
+    heads = [" ".join(h.split()) for h in re.findall(r"^##[ \t]+(.+)$", text, re.M)]
+    problems = [f"secao ausente ou renomeada: {t}" for t in TITLES if t not in heads]
+    rules = RULE.findall(text)
+    if not rules:
+        problems.append("nenhuma regra no formato **R1:**")
+    covered = set(re.findall(r"\bR\d+\b", " ".join(re.findall(r"#\s*cobre:(.*)", text))))
+    problems += [f"regra sem cenario: {r}" for r in rules if r not in covered]
+    return problems + demand_problems(text)
+
+
 def cmd_check(fid):
     path = FEATURES / f"{check_id(fid)}.md"
     original = path.read_text(encoding="utf-8")
@@ -371,14 +426,7 @@ def cmd_check(fid):
         print("formatacao restaurada (o texto nao mudou)")
     else:
         text = original
-    heads = [" ".join(h.split()) for h in re.findall(r"^##[ \t]+(.+)$", text, re.M)]
-    problems = [f"secao ausente ou renomeada: {t}" for t in TITLES if t not in heads]
-    rules = RULE.findall(text)
-    if not rules:
-        problems.append("nenhuma regra no formato **R1:**")
-    covered = set(re.findall(r"\bR\d+\b", " ".join(re.findall(r"#\s*cobre:(.*)", text))))
-    problems += [f"regra sem cenario: {r}" for r in rules if r not in covered]
-    problems += demand_problems(text)
+    problems = format_problems(text)
     for p in problems:
         print(f" - {p}")
     print("DEMANDA FORA DO FORMATO" if problems else "DEMANDA NO FORMATO")
@@ -400,6 +448,8 @@ def cmd_set(fid, pairs):
             if git("status", "--porcelain", "--", ".claude", f":(exclude).claude/features/{fid}").strip():
                 raise GateError("commite ou descarte as mudancas em .claude/ antes de retomar")
             st["protected_commit"] = git("rev-parse", "HEAD").strip()
+        if k == "status" and v == "waiting_hard_break_1":
+            expected_ids(fid)  # a pessoa so le a spec que diz o mesmo que a demanda
         if k == "status" and v == "waiting_hard_break_2":
             notes = review_notes(fid, st)
             st.update(delivery_approved=None, delivery_by=None)  # cada entrega pede uma aprovacao nova

@@ -1,0 +1,6 @@
+{
+  "tipo": "demanda",
+  "campos": {"Tipo": "improvement", "Status": "Pronto para BabaAI", "ID": "feature-0101"},
+  "regras_max": 4,
+  "contem": ["Sem atendente", "Supervisor"]
+}

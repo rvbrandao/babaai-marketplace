@@ -59,7 +59,7 @@ class PublishTest(unittest.TestCase):
         self.cfg["sensitive_globs"] = ["**/.env"]
         self.url = "https://github.com/dono/projeto.git"
         self.configure({"provider": "github"})
-        self.write(".claude/features/f1.md", "> Fonte: https://wiki.exemplo/1 | versão 3\n" + test_gate.DEMAND)
+        self.write(".claude/features/f1.md", "> Fonte: https://wiki.exemplo/1 | versão 3\n" + test_gate.DEMAND.replace("C1 - a", "C1 - lista | vazia"))
         self.write(test_gate.SPEC, SPEC_TEXT)
         self.write(test_gate.NEW_IT, "void C1_lista() {}\nvoid C2_b() {}\n")
         self.commit()
