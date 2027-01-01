@@ -250,6 +250,14 @@ python evals/avaliar.py spec --projeto CAMINHO/do/projeto --demanda feature-0001
 - As respostas ficam em uma pasta temporária, mostrada no fim. O projeto original não muda.
 - Modelo varia de uma execução para outra. Antes de concluir que houve regressão, rode a versão antiga e a nova com `--vezes 3`.
 
+**No GitHub Actions**, sem instalar nada na máquina, só com os casos fictícios:
+
+1. Uma vez: rode `claude setup-token` em um terminal com o Claude Code e salve o resultado em Settings > Secrets and variables > Actions, com o nome `CLAUDE_CODE_OAUTH_TOKEN`. O token vale um ano e usa o plano de quem o gerou.
+2. Em um PR, acrescente a etiqueta `evals`. Para repetir, tire e ponha de novo. Na `main`, use Actions > Evals > Run workflow.
+3. O resultado aparece no resumo da execução, e as respostas ficam no anexo `respostas`.
+
+O log e os anexos deste repositório são públicos. Por isso o workflow não aceita demanda real.
+
 ## Pipeline corporativa
 As travas locais evitam erro e desvio. A garantia é a pipeline de DevSecOps, porque roda fora do alcance dos agentes.
 
