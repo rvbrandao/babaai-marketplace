@@ -67,7 +67,9 @@ def sobram(padroes, texto, onde):
 
 def avaliar_demanda(texto, entrada):
     """O que vale para qualquer demanda."""
-    ruins = gate.format_problems(texto)
+    # A skill aceita regra sem cenario quando uma pendencia bloqueante cita a regra e explica a falta.
+    explicadas = set(re.findall(r"\bR\d+\b", " ".join(re.findall(r"^.*\[Bloqueante\].*$", secao(texto, "5. Pendências"), re.M))))
+    ruins = [p for p in gate.format_problems(texto) if p not in {f"regra sem cenario: {r}" for r in explicadas}]
     versao = re.search(r'^version:\s*"?([\d.]+)', SKILL.read_text(encoding="utf-8"), re.M)[1]
     if campo(texto, "Versão da skill") != versao:
         ruins.append(f"versao da skill: {campo(texto, 'Versão da skill') or 'sem valor'}, e nao {versao}")

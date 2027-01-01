@@ -83,6 +83,13 @@ class AvaliarTest(unittest.TestCase):
             self.assertTrue(any(motivo in r for r in ruins), (motivo, ruins))
         self.assertIn("quatro crases", self.caso("simples", DEMANDA)[0])
 
+    def test_regra_sem_cenario_so_passa_com_pendencia_bloqueante_que_a_cita(self):
+        texto = DEMANDA.replace("## 4.", "- **R2:** mostra o status\n\n## 4.").replace("Pronto para BabaAI", "Em Refinamento")
+        for pendencia, falta in (("[Bloqueante]** Qual status? R2 fica sem cenário.", False),
+                                 ("[Bloqueante]** Qual status?", True), ("[Desejável]** R2?", True)):
+            ruins = avaliar.avaliar_demanda(texto.replace("\nNenhuma\n", f"\n- **{pendencia}\n"), texto)
+            self.assertEqual("regra sem cenario: R2" in ruins, falta, pendencia)
+
     def test_lacuna_critica_pede_pergunta_e_nao_demanda(self):
         self.assertEqual(self.caso("lacuna", "1. Quem pode cancelar?\n2. Até quando?"), [])
         self.assertIn("gerou a demanda cedo demais", self.caso("lacuna", "Quem?\n" + bloco(DEMANDA)))
