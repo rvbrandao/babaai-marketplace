@@ -68,6 +68,8 @@ ALREADY_MET = re.compile(r"^\s*[-*]\s*Já atendido:\s*((?:CT|CS|C)\d+)\b", re.M)
 # So a dispensa escrita na spec aprovada libera a entrega sem revisao. Sem a linha, vale obrigatoria.
 REVIEW_WAIVED = re.compile(r"Revisão de segurança:?\**:?\s*`?dispensada", re.I)
 REVIEWER = "security-reviewer"
+VERDICT = re.compile(r"^\W*Veredito\b(.*)$", re.M | re.I)
+REVIEWED_CODE = re.compile(r"^\W*Código revisado\W+([0-9a-f]{12})\b", re.M | re.I)
 
 
 class GateError(Exception):
@@ -191,16 +193,34 @@ def record_review(fid, by):
     save(fid, st)
 
 
+def report_problem(text, code):
+    """Por que o relatorio nao libera a entrega, ou None. So um "aprovado" claro, deste codigo, libera."""
+    verdicts = [re.findall(r"\w+", v.lower()) for v in VERDICT.findall(text)]
+    if not verdicts or any(v[:1] not in (["aprovado"], ["reprovado"]) for v in verdicts):
+        return "o relatorio nao tem a linha '**Veredito:** `aprovado`' ou '**Veredito:** `reprovado`'"
+    if any("reprovado" in v for v in verdicts):
+        return (f"a revisao de seguranca reprovou o codigo. Corrija os achados, invoque o {REVIEWER} de novo e troque "
+                "o relatorio inteiro pelo da ultima rodada")
+    if set(REVIEWED_CODE.findall(text)) != {code[:12]}:
+        return (f"o relatorio nao e da ultima revisao: falta a linha '**Código revisado:** `{code[:12]}`'. Se ela foi "
+                f"interrompida, invoque o {REVIEWER} de novo. Nao escreva a linha por ele")
+    return None
+
+
 def review_notes(fid, st):
-    """Avisos para o Hard Break 2. Recusa a entrega se a revisao obrigatoria nao aconteceu."""
+    """Avisos para o Hard Break 2. Recusa a entrega se a revisao obrigatoria nao aconteceu ou reprovou."""
     if REVIEW_WAIVED.search(spec_text(fid)):
         return ["revisao de seguranca dispensada pela spec aprovada"]
     done = st.get("security_review")
     if not done:
         raise GateError(f"falta a revisao de seguranca. Invoque o {REVIEWER}. Se esta sessao nao permite agentes, "
                         f"faca a revisao e rode: review {fid}")
-    if not (FEATURES / fid / "security.md").is_file():
+    report = FEATURES / fid / "security.md"
+    if not report.is_file():
         raise GateError(f"salve o relatorio da revisao em .claude/features/{fid}/security.md")
+    problem = report_problem(report.read_text(encoding="utf-8"), done["code"])
+    if problem:
+        raise GateError(f"{problem} (.claude/features/{fid}/security.md)")
     notes = [f"revisao de seguranca feita por: {done['by']}"]
     if done["by"] != REVIEWER:
         notes.append("ATENCAO: a revisao nao foi feita por um agente separado de quem escreveu o codigo")
@@ -505,7 +525,8 @@ def cmd_review(fid):
     done = st.get("security_review") or {}
     if done.get("by") != REVIEWER or done["code"] != code_hash(st, stack()):
         record_review(fid, "mesma sessao")
-    print(f"revisao de seguranca registrada por: {load(fid)['security_review']['by']}")
+    done = load(fid)["security_review"]
+    print(f"revisao de seguranca registrada por: {done['by']}\nCódigo revisado: {done['code'][:12]}")
     return 0
 
 
@@ -619,6 +640,7 @@ def cmd_verify(fid):
 
 def cmd_diff(fid):
     st = load(fid)
+    print(f"Código revisado: {code_hash(st, stack())[:12]}\n")  # no inicio: a saida longa pode chegar cortada
     print(git("diff", st["base_commit"], "--", ".", ":(exclude).claude"))
     new = [f for f in git("ls-files", "--others", "--exclude-standard").splitlines() if not f.startswith(".claude/")]
     if new:

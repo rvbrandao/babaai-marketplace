@@ -33,7 +33,11 @@ Checkmarx e Sonar rodam na pipeline corporativa. Concentre-se no que depende de 
 - Não achar nada é um resultado válido.
 
 ## Devolva
-**Veredito:** `aprovado` ou `reprovado` (há achado crítico ou alto).
+**Veredito:** só `aprovado` ou só `reprovado`. Use `reprovado` se houver achado crítico ou alto.
+
+**Código revisado:** o código de 12 caracteres da primeira linha que o `diff` mostrou.
+
+O `gate.py` lê essas duas linhas. Mantenha o formato, como em `**Veredito:** `aprovado``. Com `reprovado`, ou com o código de outra revisão, a entrega não segue.
 
 | Severidade | Arquivo e linha | Como explorar | Correção sugerida |
 | :--- | :--- | :--- | :--- |

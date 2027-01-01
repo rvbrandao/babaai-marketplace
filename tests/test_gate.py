@@ -232,8 +232,10 @@ class GateTest(unittest.TestCase):
     def deliver(self):
         return self.gate("set", "f1", "status=waiting_hard_break_2")
 
-    def report(self):
-        self.write(".claude/features/f1/security.md", "aprovado\n")
+    def report(self, verdict="`aprovado`"):
+        """Relatorio da ultima revisao. Sem revisao ainda, o codigo fica vazio."""
+        code = (self.state()["security_review"] or {"code": ""})["code"][:12]
+        self.write(".claude/features/f1/security.md", f"**Veredito:** {verdict}\n\n**Código revisado:** `{code}`\n")
 
     def test_entrega_recusada_sem_revisao(self):
         self.report()
@@ -249,6 +251,36 @@ class GateTest(unittest.TestCase):
         self.assertIn("feita por: security-reviewer", out)
         self.assertNotIn("ATENCAO", out)
 
+    def test_revisao_reprovada_barra_a_entrega(self):
+        self.review()
+        for verdict, why in (("`reprovado`", "reprovou o codigo"), ("reprovado, 1 achado alto", "reprovou o codigo"),
+                             ("`aprovado` ou `reprovado`", "reprovou o codigo"), ("não aprovado", "nao tem a linha"),
+                             ("", "nao tem a linha")):
+            self.report(verdict)
+            self.assertRefused(self.deliver(), why)
+            self.assertEqual(self.state()["status"], "running")
+        self.report()
+        code, out = self.deliver()
+        self.assertEqual(code, 0, out)
+
+    def test_relatorio_de_rodada_anterior_nao_libera(self):
+        self.write("src/main/A.java", "um\n")
+        self.review()
+        self.report()
+        self.write("src/main/A.java", "dois\n")
+        self.review()  # leu o diff e caiu antes de entregar o relatorio
+        self.assertRefused(self.deliver(), "nao e da ultima revisao")
+        self.report()
+        code, out = self.deliver()
+        self.assertEqual(code, 0, out)
+
+    def test_diff_mostra_o_codigo_que_o_relatorio_cita(self):
+        self.write("src/main/A.java", "um\n")
+        self.review()
+        line = f"Código revisado: {self.state()['security_review']['code'][:12]}\n"
+        self.assertTrue(self.gate("diff", "f1")[1].startswith(line))
+        self.assertIn(line, self.gate("review", "f1")[1])
+
     def test_outro_agente_nao_registra_revisao(self):
         self.review(agent="babaai:feature-builder")
         self.review(agent="security-reviewer")
@@ -256,8 +288,8 @@ class GateTest(unittest.TestCase):
         self.assertIsNone(self.state()["security_review"])
 
     def test_revisao_na_mesma_sessao_destrava_mas_avisa(self):
-        self.report()
         self.gate("review", "f1")
+        self.report()
         code, out = self.deliver()
         self.assertEqual(code, 0, out)
         self.assertIn("ATENCAO: a revisao nao foi feita por um agente separado", out)
