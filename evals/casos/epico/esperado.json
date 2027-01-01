@@ -1,0 +1,6 @@
+{
+  "tipo": "epico",
+  "features_min": 3,
+  "contem": ["## Habilitadores", "esteira"],
+  "features_nao_contem": ["banco de dados", "esteira"]
+}

@@ -49,6 +49,7 @@ Fora o passo 2 de Puxar, o painel nunca trava o fluxo: se a leitura ou a gravaç
 2. Se o `gate check` ou o `spec-architect` apontar pendência bloqueante, rode `gate set {id} status=spec_blocked`, mostre as perguntas e pare. A resposta entra primeiro no painel ou no Confluence, onde a demanda nasceu, e depois na cópia local.
    Se o motivo for o tamanho, mostre a divisão sugerida e pare. Produto decide: divide no Confluence, e cada feature segue com ID e branch próprios, ou registra na demanda `Tamanho aceito por {nome}: {motivo}`.
 3. Rode `gate set {id} status=waiting_hard_break_1` e commite `docs({id}): spec`.
+   Se ele recusar porque a spec perdeu ou mudou o texto de Produto, devolva a saída ao `spec-architect`. Nunca altere a demanda para combinar com a spec: se a regra precisa mudar, Produto muda primeiro.
 
 **HARD BREAK 1.** Mostre em até 10 linhas: o que será feito, cenários `C`, `CT` e `CS`, dependências novas, testes existentes que serão retirados, cenários já atendidos, riscos de segurança e dúvidas. Termine com:
 > Spec em `.claude/features/{id}/spec.md`. Responda só `Aprovado` ou `Ajustar: {instrução}`.

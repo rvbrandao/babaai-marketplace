@@ -195,6 +195,10 @@ Nada é obrigatório. Para usar o painel, acrescente `panel` ao `stack.json`, co
 
 Nada é obrigatório. Para o time ver Spec e Construção, acrescente `board` ao `stack.json`, como em [Visão dos entregáveis](#visão-dos-entregáveis). Quem usa cópia em `.claude/` precisa copiar também o `scripts/board.py` e o `templates/entregaveis.html`, em pastas irmãs.
 
+### Para a 0.8.0
+
+Nada muda no `stack.json`. O `gate.py` passa a comparar o texto de cada `R` e `C` da spec com a demanda, antes do Hard Break 1, no Red e no `verify`. Demanda em andamento com texto diferente será recusada: copie o texto original para a spec e peça uma nova aprovação. Quem usa cópia em `.claude/` precisa copiar também o `gate.py`, o `spec-architect.md` e o `pipeline-pilot`.
+
 ## Evoluir o plugin
 
 | O quê | Onde |
@@ -225,7 +229,34 @@ Mudança na BabaAI entra primeiro neste repositório, por PR. Só depois do merg
 
 1. Altere `plugins/babaai/skills/babaai-prd-to-feature/SKILL.md` por PR.
 2. Rode `python plugins/babaai/scripts/atualizar-guia.py` no mesmo PR, para o guia mostrar a versão nova.
-3. Depois do merge, atualize a cópia que Produto usa no Claude.
+3. Rode os [evals](#evals) antes do merge e diga no PR o resultado.
+4. Depois do merge, atualize a cópia que Produto usa no Claude.
+
+### Evals
+
+Os testes de `tests/` conferem os scripts. Os evals conferem as instruções: rodam a skill de Produto ou o `spec-architect` de verdade e avaliam a resposta com regras fixas, sem outro modelo como juiz. Rode sempre que mudar o texto de um dos dois. Cada caso é uma chamada ao Claude Code, com o login e o consumo de quem roda.
+
+```text
+python evals/avaliar.py produto
+python evals/avaliar.py produto --caso simples --vezes 3
+python evals/avaliar.py produto --projeto CAMINHO/do/projeto --demanda feature-0001
+python evals/avaliar.py spec --projeto CAMINHO/do/projeto --demanda feature-0001
+```
+
+- **Casos fictícios**, em `evals/casos/`: demanda simples, média, ambígua, com lacuna crítica e épico. Cada pasta tem a `entrada.md` e o `esperado.json`.
+- **Demandas reais** ficam no repositório do projeto e são lidas de lá, com `--projeto` e `--demanda`. **Nunca as copie para cá:** este repositório é público.
+- `produto` com demanda real apaga os critérios de aceite e pede para a skill refazê-los. Confere formato, IDs e número que não estava na entrada.
+- `spec` com demanda real volta uma cópia temporária do projeto ao commit em que a feature começou e gera a spec outra vez. Exige o clone completo.
+- As respostas ficam em uma pasta temporária, mostrada no fim. O projeto original não muda.
+- Modelo varia de uma execução para outra. Antes de concluir que houve regressão, rode a versão antiga e a nova com `--vezes 3`.
+
+**No GitHub Actions**, sem instalar nada na máquina, só com os casos fictícios:
+
+1. Uma vez: rode `claude setup-token` em um terminal com o Claude Code e salve o resultado em Settings > Secrets and variables > Actions, com o nome `CLAUDE_CODE_OAUTH_TOKEN`. O token vale um ano e usa o plano de quem o gerou.
+2. Em um PR, acrescente a etiqueta `evals`. Para repetir, tire e ponha de novo. Na `main`, use Actions > Evals > Run workflow.
+3. O resultado aparece no resumo da execução, e as respostas ficam no anexo `respostas`.
+
+O log e os anexos deste repositório são públicos. Por isso o workflow não aceita demanda real.
 
 ## Pipeline corporativa
 As travas locais evitam erro e desvio. A garantia é a pipeline de DevSecOps, porque roda fora do alcance dos agentes.

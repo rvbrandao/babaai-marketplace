@@ -1,0 +1,7 @@
+{
+  "tipo": "demanda",
+  "campos": {"Tipo": "feature", "Status": "Pronto para BabaAI", "Dado pessoal ou sensível": "Sim"},
+  "regras_min": 5,
+  "regras_max": 8,
+  "contem": ["90 dias", "Nenhum pedido no período", "Vendedor", "outra loja|outras lojas"]
+}

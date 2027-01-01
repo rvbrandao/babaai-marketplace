@@ -1,0 +1,7 @@
+{
+  "tipo": "demanda",
+  "campos": {"Status": "Em Refinamento"},
+  "bloqueantes_min": 1,
+  "pendencias_contem": ["vendedor", "RTZ", "rápid"],
+  "regras_nao_contem": ["PDF", "rápid"]
+}
