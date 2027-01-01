@@ -46,6 +46,9 @@ Se for o caso, inclua estas linhas, neste formato exato. O `gate.py` só aceita 
 - **Dados:** quais são pessoais ou sensíveis e onde trafegam.
 - **Acesso:** quem pode, e como a posse do recurso é validada.
 - **Ameaças:** tabela `Ameaça | Controle | Cenário CS`. Considere acesso a dado de outro cliente, entrada maliciosa, vazamento em log ou erro, abuso de volume, falha de integração, registro que muda de dono e cópia em cache. Liste só as aplicáveis.
+- **Duas perguntas antes de fechar as ameaças.** Se a resposta mostrar um risco, ele entra na tabela com controle e `CS`:
+  - **Troca de pessoa:** o que a feature guarda na sessão, no navegador ou em memória, e de quem é? Se outra pessoa entrar sem a anterior sair, o que foi guardado vale para ela? O registro sai no nome de quem agiu?
+  - **Valor aceito:** quem lê ou usa cada valor depois, como consulta, tela, cálculo ou outro sistema? Ele aguenta tudo o que a validação deixa passar, em tamanho, caracteres e estrutura? Um valor aceito não pode derrubar quem o lê.
 - **Falha do controle:** para cada controle que identifica ou autoriza alguém, crie um `CS` em que o próprio controle falha, com erro ou sem resposta. O `Então` afirma que nada foi gravado nem enviado. O caso de acesso negado não cobre isso.
 - **Dependências novas ou atualizadas:** nome, versão, motivo e alternativa sem dependência. Se não houver, `Nenhuma`.
 - **Revisão de segurança:** `obrigatória` se houver dado pessoal, autenticação ou autorização, endpoint novo ou alterado, upload, integração externa ou dependência nova. Caso contrário, `dispensada`, com o motivo.
