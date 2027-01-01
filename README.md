@@ -199,6 +199,10 @@ Nada é obrigatório. Para o time ver Spec e Construção, acrescente `board` ao
 
 Nada muda no `stack.json`. O `gate.py` passa a comparar o texto de cada `R` e `C` da spec com a demanda, antes do Hard Break 1, no Red e no `verify`. Demanda em andamento com texto diferente será recusada: copie o texto original para a spec e peça uma nova aprovação. Quem usa cópia em `.claude/` precisa copiar também o `gate.py`, o `spec-architect.md` e o `pipeline-pilot`.
 
+### Para a 0.8.1
+
+Nada muda no `stack.json`. O `gate.py` passa a ler o relatório de segurança: só segue para o Hard Break 2 e para a publicação com veredito `aprovado` e com o código da última revisão. Demanda em andamento com revisão obrigatória precisa passar de novo pelo `security-reviewer`, porque o relatório antigo não tem esse código. Quem usa cópia em `.claude/` precisa copiar também o `gate.py`, o `security-reviewer.md` e o `pipeline-pilot`.
+
 ## Evoluir o plugin
 
 | O quê | Onde |
@@ -286,7 +290,7 @@ O score é uma média ponderada: olhe os critérios, não só a nota.
 - Se o hook não rodar na sessão, o agente registra a aprovação com `gate approve`, e isso aparece no `verify` e na descrição do PR. Isso evita que o fluxo trave, mas nesse caso a garantia é a sua conferência no Hard Break 2 e a revisão do PR.
 - O `publish` usa o login do dev. Por isso o autor do PR é ele, e outra pessoa precisa aprovar.
 - A API do Bitbucket não aplica os revisores padrão. O script tenta incluí-los e avisa quando não consegue.
-- O registro da revisão prova que o `security-reviewer` abriu o diff da feature, não que revisou bem. O relatório dele continua sendo lido no Hard Break 2.
+- O registro da revisão prova que o `security-reviewer` abriu o diff da feature, não que revisou bem. O `gate.py` exige veredito `aprovado` no relatório da última revisão, mas quem salva o arquivo é o Pipeline-Pilot. O relatório continua sendo lido no Hard Break 2.
 - A trava de testes antigos reprova arquivo apagado e marcador de `skip_markers`. Teste que só perdeu linhas é listado no `verify`, e quem decide é a revisão no Hard Break 2.
 - Código executado por um teste pode gravar arquivos. O `gate verify` confere os testes de aceite e os arquivos protegidos, e a pipeline corporativa verifica por fora.
 - CVE, SAST e segredos são verificados na pipeline corporativa, não na máquina do dev. Um achado aparece mais tarde, mas sempre antes do merge.

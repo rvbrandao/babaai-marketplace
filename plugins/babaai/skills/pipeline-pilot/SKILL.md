@@ -70,8 +70,9 @@ Ao aprovar, rode `gate set {id} phase=atdd status=running retry_count=0`. Se a s
    - Commite o `state.json`.
 2. **Green:** invoque `feature-builder`. Depois rode você mesmo `gate verify {id}`. Reprovou: devolva a saída ao `feature-builder`.
    - Se um teste existente precisar ser apagado ou desligado, peça ao `spec-architect` a linha `Teste existente retirado` e repita o Hard Break 1. Depois rode `gate set {id} phase=build status=running` e siga daqui, sem novo Red.
-3. **Segurança:** se a spec marca revisão obrigatória, invoque `security-reviewer` e salve o relatório em `.claude/features/{id}/security.md`. Achado crítico ou alto volta ao `feature-builder`, e o `gate verify` roda de novo. Limite: 3 rodadas. Depois de corrigir achado crítico ou alto, invoque o `security-reviewer` de novo.
-   - O `gate` registra quem revisou e não deixa chegar ao Hard Break 2 sem isso. Só rode `gate review {id}` se a pessoa aceitou seguir sem agente separado.
+3. **Segurança:** se a spec marca revisão obrigatória, invoque `security-reviewer` e salve o relatório em `.claude/features/{id}/security.md`. Achado crítico ou alto volta ao `feature-builder`, e o `gate verify` roda de novo. Limite: 3 rodadas. Depois de corrigir achado crítico ou alto, invoque o `security-reviewer` de novo e troque o relatório inteiro pelo novo. Se a terceira rodada reprovar, pare, mostre os achados e peça uma decisão.
+   - Salve o relatório exatamente como o agente devolveu. O `gate` só libera com `Veredito` `aprovado` e com o `Código revisado` da última revisão. Nunca escreva nem corrija essas linhas você mesmo.
+   - O `gate` registra quem revisou e não deixa chegar ao Hard Break 2 sem isso. Só rode `gate review {id}` se a pessoa aceitou seguir sem agente separado. Nesse caso, o relatório é seu: use o mesmo formato, com o código que o comando mostrar.
 4. Rode `gate set {id} status=waiting_hard_break_2` e commite `feat({id}): {resumo}`.
 
 O `gate` conta as tentativas e bloqueia na terceira. Com `atdd_blocked` ou `code_blocked`, pare, mostre o erro exato e peça uma decisão. Só zere `retry_count` depois que a pessoa decidir.
